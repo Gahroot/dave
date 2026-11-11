@@ -19,6 +19,9 @@ import { meetingStore } from "../meetings/store.ts";
 import { intelService } from "../intel/service.ts";
 import { registerIntelRoutes } from "./intel-routes.ts";
 import { registerMeetingRoutes } from "./meeting-routes.ts";
+import { createAskService, type AskServiceOptions } from "../ask/service.ts";
+import { registerAskRoutes } from "./ask-routes.ts";
+import { createExporter } from "../ask/export.ts";
 import { localBrowserOrigins, registerRequestGuard } from "./request-guard.ts";
 import { createDocumentService } from "../documents/service.ts";
 import type { TextExtractor } from "../documents/types.ts";
@@ -43,7 +46,7 @@ const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 export async function buildServer(paths = sourcePaths(), options: { browserOrigins?: string[]; providers?: ProviderService; agentOptions?: AgentOptions; meetings?: MeetingServiceOptions; startMeetingScheduler?: boolean; startIntelScheduler?: boolean;
   /** Real server entry only: poll EZ Coder runs, local git and (opt-in) GitHub every minute. Tests never start it. */
   startWorkWatcher?: boolean;
-  voice?: { fetch?: typeof fetch; now?: () => Date }; documents?: { extractor?: TextExtractor }; mobile?: MobileServiceOptions; startMobileGateway?: boolean } = {}) {
+  ask?: AskServiceOptions; voice?: { fetch?: typeof fetch; now?: () => Date }; documents?: { extractor?: TextExtractor }; mobile?: MobileServiceOptions; startMobileGateway?: boolean } = {}) {
   const app = Fastify({ logger: false });
   const origins = options.browserOrigins ?? localBrowserOrigins(Number(process.env.PORT ?? 4317));
   registerRequestGuard(app, origins);
@@ -103,11 +106,30 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
     onChanged: () => {
       rebuildMeetingAttention();
       try { intel.reconcileSync(); } catch { /* intelligence must never break meeting sync */ }
+      // New transcripts become searchable in Ask meetings right away.
+      ask.index();
     },
     ...options.meetings,
   });
   app.addHook("onClose", async () => { await meetings.close(); });
   registerMeetingRoutes(app, meetings);
+  // Ask meetings: chat over the whole meeting library. Writes only its own threads, collections and findings.
+  const ask = createAskService(db, {
+    inference: providers.inference,
+    // Shareable PDFs, Word and Markdown files land in the owner's Downloads (the fixture home in tests).
+    exporter: createExporter({ dir: path.join(paths.home, "Downloads") }),
+    openAIConnected: () => providers.status().openai.state === "connected",
+    // Asking is an explicit action: restore the saved Keychain connection, never start a new sign-in.
+    restoreOpenAI: async () => {
+      const state = providers.status();
+      if (state.openai.storage !== "keychain" || state.operation?.status === "pending") return;
+      providers.restore("keychain");
+      for (let i = 0; i < 50 && providers.status().openai.state === "connecting"; i++) await new Promise((r) => setTimeout(r, 100));
+    },
+    ...options.ask,
+  });
+  app.addHook("onClose", async () => { ask.close(); });
+  registerAskRoutes(app, ask);
   registerIntelRoutes(app, intel);
   // Completion loop: notices finished work, reconciles that project and reports what moved. Read-only on sources.
   const work = createWorkService({

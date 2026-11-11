@@ -17,10 +17,12 @@ import { DATA_CHANGED_EVENT, type DataChangedDetail } from "../voice/types.ts";
 import { useVoice, VoiceProvider } from "./voice/VoiceProvider.tsx";
 import { VoiceDock } from "./voice/VoiceDock.tsx";
 import { triageApi } from "./triage-api.ts";
+import { DaveLoading } from "./atmosphere/DaveStates.tsx";
 
 const AgentPlatform = lazy(() => import("./sections/AgentPlatform.tsx").then(m => ({ default: m.AgentPlatform })));
 const MeetingsView = lazy(() => import("./sections/MeetingsView.tsx").then(m => ({ default: m.MeetingsView })));
 const FocusRoute = lazy(() => import("./sections/focus/FocusView.tsx").then(m => ({ default: m.FocusRoute })));
+const AskView = lazy(() => import("./sections/ask/AskView.tsx").then(m => ({ default: m.AskView })));
 const CleanupView = lazy(() => import("./sections/CleanupView.tsx").then(m => ({ default: m.CleanupView })));
 const VoicePanel = lazy(() => import("./voice/VoicePanel.tsx").then(m => ({ default: m.VoicePanel })));
 
@@ -191,10 +193,11 @@ function Workspace() {
           {(error || portfolio?.stale) && <Alert color="red" icon={<IconStale size={18} aria-hidden="true" />} title="Showing saved information" role="alert"><Group gap="xs" align="center">{error ?? portfolio?.refreshError}<Button variant="default" size="xs" leftSection={<IconRefresh size={14} aria-hidden="true" />} onClick={() => void load(true)}>Retry</Button></Group></Alert>}
           {pending && <Alert color="blue" icon={<IconUpdate size={18} aria-hidden="true" />} title="Updated information is ready" role="status"><Group gap="xs" align="center">Your focused item has stayed in place.<Button size="xs" onClick={() => { if (!document.querySelector("[data-summary-editing]")) { setPortfolio(pending); setPending(null); } }}>Apply update</Button></Group></Alert>}
           {(navigation.invalidSelection || navigation.invalidRun) && <Alert color="orange" icon={<IconInvalid size={18} aria-hidden="true" />} title="Invalid destination" role="alert">This link does not identify available work. Choose an item from the directory.</Alert>}
-          {tab === "voice" && <Suspense fallback={<Text role="status">Loading DAVE…</Text>}><VoicePanel variant="page" /></Suspense>}
-          {!portfolio && tab !== "focus" && tab !== "voice" && tab !== "cleanup" && <Text role="status">{busy ? "Loading your portfolio…" : "No snapshot loaded."}</Text>}
-          {tab === "focus" && <Suspense fallback={<Text role="status">Loading focus…</Text>}><FocusRoute route={route} paused={paused} /></Suspense>}
-          {tab === "cleanup" && <Suspense fallback={<Text role="status">Loading Clean up…</Text>}><CleanupView bucket={navigation.bucket} /></Suspense>}
+          {tab === "voice" && <Suspense fallback={<DaveLoading line="Waking DAVE up…" />}><VoicePanel variant="page" /></Suspense>}
+          {!portfolio && tab !== "focus" && tab !== "voice" && tab !== "cleanup" && tab !== "ask" && (busy ? <DaveLoading line="DAVE is reading your projects…" rows={4} /> : <Text role="status">No snapshot loaded.</Text>)}
+          {tab === "focus" && <Suspense fallback={<DaveLoading line="Lining up your focus…" />}><FocusRoute route={route} paused={paused} /></Suspense>}
+          {tab === "cleanup" && <Suspense fallback={<DaveLoading line="Fetching the broom…" />}><CleanupView bucket={navigation.bucket} /></Suspense>}
+          {tab === "ask" && <Suspense fallback={<Text role="status">Loading Ask meetings…</Text>}><AskView threadId={navigation.thread} /></Suspense>}
           {tab === "connections" && <ConnectionsView />}
           {tab === "agents" && <Suspense fallback={<Text role="status">Loading agent desk…</Text>}><AgentPlatform paused={paused} /></Suspense>}
           {tab === "meetings" && <Suspense fallback={<Text role="status">Loading meetings…</Text>}><MeetingsView route={route} paused={paused} refreshedAt={portfolio?.generatedAt ?? null} /></Suspense>}

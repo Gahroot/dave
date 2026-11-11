@@ -17,6 +17,7 @@ import { DirectionPanel } from "./DirectionPanel.tsx";
 import { Extras, FinishLineSummary, Moves, TaskList, revealId, type Reveal, type Run } from "./DeliveryPlan.tsx";
 import { BasisMark, ErrorLine, EvidenceMark, FreshnessMark, ProvenanceList, ReadinessStrip } from "./parts.tsx";
 import { useIntelResource } from "./useIntelResource.ts";
+import { DaveLoading } from "../../atmosphere/DaveStates.tsx";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : "Request failed. Retry.";
 const KINDS: ItemKind[] = ["requirement", "milestone", "commitment", "blocker", "decision", "exclusion"];
@@ -67,7 +68,7 @@ export function ProjectIntelView({ projectId, paused }: { projectId: string; pau
     </DetailHeader>
     {pending && <Group role="status" gap="xs" className="feedback-line"><Text size="sm">Newer information is ready. Your open edit was left alone.</Text><Button size="xs" onClick={applyPending}>Apply update</Button></Group>}
     {actionError && <ErrorLine message={actionError} onRetry={() => setActionError(null)} />}
-    {loading && !data && <Text role="status">Loading project…</Text>}
+    {loading && !data && <DaveLoading line="Opening the project file…" rows={4} />}
     {error && <ErrorLine message={data ? `Showing the last loaded information. ${error}` : error} onRetry={reload} />}
     {data && <>
       <Group gap="md" className="row-sub"><FreshnessMark freshness={data.freshness} /><span>{freshnessText(data.freshness, data.lastReconciledAt, now)}</span></Group>

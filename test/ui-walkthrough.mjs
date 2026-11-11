@@ -134,7 +134,7 @@ try {
   try {
     for (const id of ids) assert.equal((await fetch(`${base}/api/attention/${id}/handled`, { method: 'POST' })).status, 200);
     await page.goto(base);
-    await page.getByText('No current attention in loaded evidence', { exact: true }).waitFor();
+    await page.getByText('Inbox zero. DAVE is impressed.', { exact: true }).waitFor();
     await page.screenshot({ path: `${out}/empty-queue.png`, fullPage: true, animations: 'disabled' });
   } finally {
     for (const id of ids) assert.equal((await fetch(`${base}/api/attention/${id}/undo`, { method: 'POST' })).status, 200);

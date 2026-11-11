@@ -9,6 +9,7 @@ import { PageHeader } from "../components/WorkspacePrimitives.tsx";
 import { ArrowLeft, ArrowRight, Ban, CircleX, GitMerge, LoaderCircle, Plug, RefreshCw, RotateCcw, Unplug, X } from "lucide-react";
 import { StatusIcon, StatusMark, StatusTile } from "../components/Status.tsx";
 import type { StatusSpec } from "../status.ts";
+import { DaveLoading } from "../atmosphere/DaveStates.tsx";
 
 /** OpenAI connection states from the provider service, as marks. */
 const PROVIDER_STATE = {
@@ -87,9 +88,9 @@ export function ConnectionsView() {
       <Group gap="xs">{status && status.openai.state !== "connected" && !pending && <><Button leftSection={<Plug size={16} aria-hidden="true" />} disabled={busy} onClick={() => void action("connect")}>Connect OpenAI</Button><Button variant="default" leftSection={<RotateCcw size={16} aria-hidden="true" />} disabled={busy} onClick={() => void action("restore")}>Restore connection</Button></>}{pending && <Button variant="default" leftSection={<X size={16} aria-hidden="true" />} disabled={busy} onClick={() => void action("cancel")}>Cancel sign-in</Button>}{status && !pending && <Button variant="subtle" color="red" leftSection={<Unplug size={16} aria-hidden="true" />} disabled={busy} onClick={() => setConfirmDisconnect(true)}>Disconnect OpenAI</Button>}</Group>
       {pending && <Text size="sm" className="status-line"><StatusIcon spec={PROVIDER_STATE.connecting} />Waiting for your browser sign-in. You can cancel; Dave does not claim connection until sign-in succeeds.</Text>}
     </Stack></Card>
-    <Suspense fallback={<Text role="status">Loading Fathom settings…</Text>}><FathomConnection /></Suspense>
+    <Suspense fallback={<DaveLoading line="Dialling Fathom…" rows={2} />}><FathomConnection /></Suspense>
     <GithubSwitch />
-    <Suspense fallback={<Text role="status">Loading phone settings…</Text>}><PhonePairing /></Suspense>
+    <Suspense fallback={<DaveLoading line="Finding your phone settings…" rows={2} />}><PhonePairing /></Suspense>
     <Card withBorder radius="md" padding="md" className="connection-card" data-tone="gray"><Stack gap="sm"><Title order={3} className="connection-title"><StatusTile spec={{ tone: "gray", icon: Ban, label: "" }} size={18} />Anthropic / Claude subscription</Title><Text fw={600}>Status: {status?.claude.state ?? "loading"}</Text><Text size="sm" c="dimmed">Requested models: claude-fable-5-1, claude-opus-5.</Text><Text size="sm">{status?.claude.error ?? "Claude remains unavailable until verified official-runtime isolation is supported."}</Text><Text size="xs" c="dimmed">No Claude login or inference is started here. No Anthropic API-key fallback. Credentials and subscription billing remain owned by the official Claude application.</Text></Stack></Card>
     {!returnTo && <Button component="a" href="#projects" variant="subtle" color="dark" rightSection={<ArrowRight size={16} aria-hidden="true" />} className="inline-link-button">Choose project goal and planning model</Button>}
     <Modal opened={confirmDisconnect} onClose={() => setConfirmDisconnect(false)} title="Disconnect OpenAI?" centered>

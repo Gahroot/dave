@@ -5,6 +5,7 @@ import type { ProgressReport } from "../../../work/types.ts";
 import type { StatusSpec } from "../../status.ts";
 import { PanelHead } from "../../components/WorkspacePrimitives.tsx";
 import { workApi } from "../../work-api.ts";
+import { DaveLoading } from "../../atmosphere/DaveStates.tsx";
 
 const FEED_SPEC: StatusSpec = { tone: "blue", icon: GitCommitHorizontal, label: "What moved" };
 
@@ -37,7 +38,7 @@ export function ProgressFeed({ reports: given }: { reports?: ProgressReport[] })
       note={reports?.length ? "New work compared with each finish line. Only your check marks an item verified." : undefined} />
     <Stack gap="sm" className="panel-body">
     {error && <Alert color="red" title="Progress could not load" role="alert">{error}</Alert>}
-    {!error && reports === null && <Text role="status">Loading progress…</Text>}
+    {!error && reports === null && <DaveLoading line="Checking recent work…" rows={2} />}
     {reports?.length === 0 && <Text c="dimmed" role="status">No new work seen yet. When an EZ Coder run finishes or you commit, DAVE compares it with the finish line here.</Text>}
     {reports?.map((r) => <Card key={r.eventId} withBorder radius="md" padding="sm"><Stack gap={6}>
       <Group gap="xs" wrap="wrap" justify="space-between">

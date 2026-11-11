@@ -4,6 +4,9 @@
  */
 export const FATHOM_API_BASE = 'https://api.fathom.ai/external/v1';
 export const FATHOM_TIMEOUT_MS = 15_000;
+/** Library pages carry ten transcripts each. */
+export const LIBRARY_TIMEOUT_MS = 60_000;
+export const LIBRARY_MAX_BYTES = 25 * 1024 * 1024;
 export const FATHOM_MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 /** Fathom allows 30 heavy calls a minute, sometimes only 5. DAVE stays below both. */
 export const TRANSCRIPTS_PER_MINUTE = 4;
@@ -28,6 +31,11 @@ export type FathomMeeting = {
   recordedBy: string;
   external: boolean;
   attendees: FathomAttendee[];
+  /** Library listings only (include_transcript): the transcript inline, [] when Fathom has none yet. */
+  transcript?: FathomTranscriptEntry[];
+  /** Library listings only (include_crm_matches / include_summary). */
+  companies?: string[];
+  summary?: string | null;
 };
 
 export type FathomTranscriptEntry = { speaker: string; email: string | null; timestamp: string; text: string };
@@ -65,6 +73,15 @@ export interface FathomClient {
   checkKey(signal?: AbortSignal): Promise<FathomResult<true>>;
   listMeetings(
     query: { createdAfter: string; recordedBy: string; cursor: string | null },
+    signal?: AbortSignal,
+  ): Promise<FathomResult<MeetingPage>>;
+  /**
+   * Everything the key can see (own, shared and team meetings), newest first, with
+   * transcripts, CRM companies and Fathom's summary inline. A heavy call: it takes
+   * from the same per-minute budget as a transcript.
+   */
+  listLibrary?(
+    query: { createdAfter: string; cursor: string | null },
     signal?: AbortSignal,
   ): Promise<FathomResult<MeetingPage>>;
   getTranscript(recordingId: string, signal?: AbortSignal): Promise<FathomResult<TranscriptResult>>;
@@ -116,6 +133,8 @@ export function createFathomClient(options: FathomClientOptions): FathomClient {
     endpoint: FathomRequestLog['endpoint'],
     url: URL,
     signal: AbortSignal | undefined,
+    limitMs: number = timeoutMs,
+    limitBytes: number = maxBytes,
   ): Promise<FathomResult<unknown>> => {
     const started = now();
     let status: number | null = null;
@@ -130,7 +149,7 @@ export function createFathomClient(options: FathomClientOptions): FathomClient {
     // Defense in depth: every request goes to the one fixed Fathom origin.
     if (url.origin !== new URL(FATHOM_API_BASE).origin) return finish({ ok: false, error: { kind: 'bad_request' } });
     if (signal?.aborted) return finish({ ok: false, error: { kind: 'cancelled' } });
-    const timeout = AbortSignal.timeout(timeoutMs);
+    const timeout = AbortSignal.timeout(limitMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const aborted = (): FathomResult<never> =>
       ({ ok: false, error: { kind: signal?.aborted ? 'cancelled' : timeout.aborted ? 'timeout' : 'network' } });
@@ -156,7 +175,7 @@ export function createFathomClient(options: FathomClientOptions): FathomClient {
     if (status < 200 || status > 299) { await discard(response); return finish({ ok: false, error: { kind: 'http', status } }); }
     let text: string | null;
     try {
-      text = await readCapped(response, maxBytes, n => { bytes = n; });
+      text = await readCapped(response, limitBytes, n => { bytes = n; });
     } catch {
       return finish(aborted());
     }
@@ -207,6 +226,50 @@ export function createFathomClient(options: FathomClientOptions): FathomClient {
         if (meeting) meetings.push(meeting); else invalid++;
       }
       invalid += Math.max(0, body.items.length - 500);
+      return { ok: true, value: { meetings, nextCursor: typeof cursor === 'string' && cursor.trim() ? cursor.trim() : null, invalid } };
+    },
+
+    async listLibrary(query, signal) {
+      const createdAfter = isoDate(query.createdAfter);
+      if (!createdAfter) return { ok: false, error: { kind: 'bad_request' } };
+      if (query.cursor !== null && (query.cursor.length > 2000 || !/^[\x21-\x7e]+$/.test(query.cursor))) {
+        return { ok: false, error: { kind: 'bad_request' } };
+      }
+      const wait = budget.take(now());
+      if (wait !== null) return { ok: false, error: { kind: 'budget', retryAfterMs: wait } };
+      const params: [string, string][] = [['created_after', createdAfter], ['include_transcript', 'true'],
+        ['include_crm_matches', 'true'], ['include_summary', 'true']];
+      if (query.cursor) params.push(['cursor', query.cursor]);
+      // Ten meetings with transcripts inline: Fathom can take well over 15 seconds to build the page.
+      const result = await call('meetings', listUrl(params), signal, Math.max(timeoutMs, LIBRARY_TIMEOUT_MS), Math.max(maxBytes, LIBRARY_MAX_BYTES));
+      if (!result.ok) return result;
+      const body = result.value;
+      if (!isRecord(body) || !Array.isArray(body.items)) return { ok: false, error: { kind: 'bad_response' } };
+      const cursor = body.next_cursor;
+      if (cursor !== null && cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 2000)) {
+        return { ok: false, error: { kind: 'bad_response' } };
+      }
+      const meetings: FathomMeeting[] = [];
+      let invalid = 0;
+      for (const raw of body.items.slice(0, 100)) {
+        const meeting = parseMeeting(raw);
+        if (!meeting) { invalid++; continue; }
+        const r = raw as Record<string, unknown>;
+        const transcript: FathomTranscriptEntry[] = [];
+        if (Array.isArray(r.transcript)) {
+          for (const entry of r.transcript) {
+            const parsed = parseEntry(entry);
+            if (parsed) transcript.push(parsed); else invalid++;
+          }
+        }
+        meeting.transcript = transcript;
+        meeting.companies = companiesOf(r.crm_matches);
+        meeting.summary = isRecord(r.default_summary) && typeof r.default_summary.markdown_formatted === 'string'
+          ? r.default_summary.markdown_formatted.replace(/\u0000/g, '').trim().slice(0, 8000) || null
+          : null;
+        meetings.push(meeting);
+      }
+      invalid += Math.max(0, body.items.length - 100);
       return { ok: true, value: { meetings, nextCursor: typeof cursor === 'string' && cursor.trim() ? cursor.trim() : null, invalid } };
     },
 
@@ -356,6 +419,17 @@ function parseMeeting(raw: unknown): FathomMeeting | null {
     external: raw.calendar_invitees_domains_type === 'one_or_more_external',
     attendees,
   };
+}
+
+/** Company names from Fathom's CRM matches, deduplicated, at most 10. */
+function companiesOf(value: unknown): string[] {
+  if (!isRecord(value) || !Array.isArray(value.companies)) return [];
+  const out: string[] = [];
+  for (const c of value.companies.slice(0, 20)) {
+    const name = isRecord(c) ? cleanText(c.name, 120) : null;
+    if (name && !out.some(x => x.toLowerCase() === name.toLowerCase())) out.push(name);
+  }
+  return out.slice(0, 10);
 }
 
 function parseAttendee(raw: unknown): FathomAttendee | null {

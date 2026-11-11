@@ -13,8 +13,9 @@ import {
   type FathomClient, type FathomRequestLog,
 } from './fathom-client.ts';
 import { DEFAULT_INSTRUCTIONS, instructionsHash, MAX_INSTRUCTIONS_CHARS } from './prompt.ts';
-import { meetingStore, type MeetingStore, type SettingsPatch } from './store.ts';
+import { meetingStore, type MeetingStore, type OwnScope, type SettingsPatch } from './store.ts';
 import { createMeetingSync, SYNC_INTERVAL_MS, type MeetingSync, type SyncOutcome } from './sync.ts';
+import { createLibrarySync, type LibrarySync } from './library.ts';
 import {
   HISTORY_DAYS, type HistoryDays, type InstructionsProfile, type ItemKind, type ItemStatus, type MeetingDetail, type MeetingItem,
   type MeetingRow, type MeetingsState, type ProjectMeetingsOverview, type ProjectRule,
@@ -140,6 +141,14 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     ...(options.transcriptsPerRun !== undefined ? { transcriptsPerRun: options.transcriptsPerRun } : {}),
     ...(options.sleep ? { sleep: options.sleep } : {}),
   });
+  // Ask meetings' library: every meeting the key can see, with transcripts inline. Never analyzed on its own.
+  const library: LibrarySync = createLibrarySync({ store, client, now, onChanged: changed, ...(options.sleep ? { sleep: options.sleep } : {}) });
+  /** The owner's own recordings inside the history window: the only meetings the promise pipeline reads. */
+  const ownScope = (): OwnScope | null => {
+    const s = store.settings();
+    if (!s.connectedAt || !s.fathomEmail) return null;
+    return { email: s.fathomEmail.toLowerCase(), since: new Date(Date.parse(s.connectedAt) - s.historyDays * 24 * 60 * 60_000).toISOString() };
+  };
   const extractor = createExtractor({
     db,
     store,
@@ -220,7 +229,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     autoController = controller;
     const signal = AbortSignal.any([closing.signal, controller.signal]);
     autoPass = (async () => {
-      for (const id of store.analysisQueue(MAX_AUTO_ANALYSES)) {
+      for (const id of store.analysisQueue(MAX_AUTO_ANALYSES, ownScope())) {
         if (signal.aborted || !autoAllowed() || !openAIConnected()) break;
         if (busy(id)) continue;
         const result = await enqueue(id, signal);
@@ -273,6 +282,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     store,
     client,
     sync,
+    library,
     status,
     autoAllowed,
     openAIConnected,
@@ -280,7 +290,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
 
     /** Meetings without transcripts, flagged when analyzed with older instructions. */
     list(): MeetingRow[] {
-      return store.list({ instructionsHash: instructions().hash });
+      return store.list({ instructionsHash: instructions().hash, scope: ownScope() });
     },
 
     detail(recordingId: string): MeetingDetail {
@@ -336,6 +346,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     /** Removes the key and turns analysis off. Optionally deletes every imported meeting too. */
     disconnect(input: { deleteMeetings: boolean }): MeetingsState {
       sync.cancel();
+      library.cancel();
       autoController?.abort();
       try { keyStore.delete(); } catch { throw new MeetingError(503, 'The macOS Keychain is not available'); }
       keySaved = false;
@@ -405,7 +416,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       if (!store.settings().connectedAt) throw new MeetingError(409, 'Save a working Fathom key first');
       if (!store.settings().fathomEmail) throw new MeetingError(409, 'Enter the email you use for Fathom first');
       lastRun = sync.sync('manual').then(
-        result => { void automaticPass(); return result; },
+        result => { void automaticPass(); void library.sync('manual').catch(() => undefined); return result; },
         (): SyncOutcome => ({ ran: false, reason: 'running' }),
       );
       return status();
@@ -415,9 +426,10 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     async idle(): Promise<void> {
       for (let i = 0; i < 10; i++) {
         await lastRun;
+        await library.whenIdle();
         await autoPass;
         await chain;
-        if (!sync.isRunning() && !autoPass && running === null && queued.length === 0) return;
+        if (!sync.isRunning() && !library.isRunning() && !autoPass && running === null && queued.length === 0) return;
       }
     },
 
@@ -571,6 +583,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       if (stopScheduler) return;
       const tick = (): void => {
         void sync.sync('schedule').catch(() => undefined)
+          .then(() => library.sync('schedule')).catch(() => undefined)
           .then(() => automaticPass()).catch(() => undefined)
           .then(() => runFollowup()).catch(() => undefined);
       };
@@ -587,7 +600,9 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       stopScheduler = null;
       closing.abort();
       sync.cancel();
+      library.cancel();
       await sync.whenIdle();
+      await library.whenIdle();
       await autoPass;
       await chain;
       await followup.whenIdle();

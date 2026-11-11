@@ -8,7 +8,9 @@ export const MAX_TIMEOUT_MS = 300_000;
 export const DEFAULT_CACHE_KEY = "dave-delivery-v1";
 /** Optional fields default to delivery planning's values, so existing callers are unchanged. */
 export type InferenceRequest = { model: string; operationId: string; system: string; user: string; signal: AbortSignal; maxOutputBytes: number;
-  timeoutMs?: number; cacheKey?: string };
+  timeoutMs?: number; cacheKey?: string;
+  /** Streams answer text as it arrives (Ask meetings). The full text is still returned at the end. */
+  onText?: (text: string) => void };
 export type PlanningInference = (request: InferenceRequest) => Promise<string>;
 export type PlanningFailureCode = "unsupported_model" | "connection_required" | "provider_restricted" | "provider_error" | "output_limit" | "input_limit" | "cancelled" | "timeout" | "invalid_output" | "stale" | "save_failed" | "abandoned";
 export class PlanningFailure extends Error {
@@ -55,7 +57,7 @@ export function openAIInference(auth: Pick<OpenAIAuth, "getCredentials">,
           if (event.type === "text_delta" || event.type === "thinking_delta") {
             bytes += Buffer.byteLength(event.text);
             if (bytes > Math.min(request.maxOutputBytes, 64000)) throw new PlanningFailure("output_limit");
-            if (event.type === "text_delta") output += event.text;
+            if (event.type === "text_delta") { output += event.text; try { request.onText?.(event.text); } catch { /* a slow or closed listener never breaks the answer */ } }
           } else if (event.type === "done") {
             if (event.stopReason !== "end_turn" && event.stopReason !== "stop_sequence") throw new PlanningFailure("provider_restricted");
             done = true;

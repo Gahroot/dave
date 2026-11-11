@@ -16,7 +16,7 @@ function query(q: string): boolean {
 }
 
 /** The DAVE bot: an animated LED robot face on a canvas. */
-export function DaveMascot({ mood, theme = "dark", size, levels, onPoke, label, className }: DaveMascotProps) {
+export function DaveMascot({ mood, theme = "dark", size, levels, onPoke, label, className, still = false }: DaveMascotProps) {
   const wrapRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const live = useRef({ mood, theme, levels, size, poke: false, look: { x: 0, y: 0 }, spin: 0, dragging: false });
@@ -34,7 +34,8 @@ export function DaveMascot({ mood, theme = "dark", size, levels, onPoke, label, 
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  const paintKey = reducedMotion ? `static:${mood}:${size}:${theme}` : "live";
+  const frozen = reducedMotion || still;
+  const paintKey = frozen ? `static:${mood}:${size}:${theme}` : "live";
   const bodyRef = useRef<DaveBody | null>(null);
 
   // Animation loop (or one static frame per mood under reduced motion).
@@ -48,7 +49,7 @@ export function DaveMascot({ mood, theme = "dark", size, levels, onPoke, label, 
     const palette = () => davePalette(live.current.theme, query("(forced-colors: active)"));
     const dpr = () => (typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 1);
 
-    if (reducedMotion) {
+    if (frozen) {
       painter.begin(size, dpr());
       paintStaticDave(mood, painter, palette(), size, SEED);
       return;

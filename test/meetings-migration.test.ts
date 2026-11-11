@@ -11,7 +11,7 @@ import { migrateHandoffSentAt } from "../src/db/migrations/008-handoff-sent-at.t
 import { migrateAgentPlatform } from "../src/db/migrations/009-agent-platform.ts";
 
 const MEETING_TABLES = [
-  "meeting_extractions", "meeting_items", "meeting_profiles", "meeting_project_rules",
+  "meeting_extractions", "meeting_items", "meeting_library_state", "meeting_profiles", "meeting_project_rules",
   "meeting_settings", "meeting_sync_runs", "meeting_sync_state", "meetings",
 ];
 

@@ -69,6 +69,19 @@ export type StoredMeeting = Omit<MeetingRow, 'headline' | 'analyzedAt' | 'staleI
   firstSeenAt: string;
 };
 
+/** The owner's own recordings since the history window began: what the promise pipeline reads. */
+export type OwnScope = { email: string; since: string };
+
+export type LibraryState = {
+  cursor: string | null;
+  since: string | null;
+  startedAt: string | null;
+  lastSuccessAt: string | null;
+  lastRunAt: string | null;
+  lastError: string | null;
+  backfillDoneAt: string | null;
+};
+
 export type SettingsPatch = Partial<Pick<MeetingSettings, 'fathomEmail' | 'nameAliases' | 'historyDays' | 'paused' | 'ignoreWords'>>;
 
 export type ItemFilter = {
@@ -358,10 +371,37 @@ export function meetingStore(db: Db) {
       });
     },
 
-    /** Meetings ready for their first analysis, oldest first, so earlier promises exist before later meetings mention them. */
-    analysisQueue(limit: number): string[] {
-      return (db.prepare(`SELECT recording_id FROM meetings WHERE status = 'imported'
-        ORDER BY COALESCE(started_at, created_at) ASC, recording_id ASC LIMIT ?`).all(limit) as Row[]).map(r => String(r.recording_id));
+    /**
+     * Meetings ready for their first analysis, oldest first, so earlier promises exist before later meetings mention them.
+     * With a scope, only the owner's own recordings inside the history window: library meetings (shared, or
+     * backfilled from older history) are for Ask meetings and never become promises on their own.
+     */
+    analysisQueue(limit: number, scope: OwnScope | null = null): string[] {
+      const own = scope ? 'AND recorded_by = ? AND created_at >= ?' : '';
+      return (db.prepare(`SELECT recording_id FROM meetings WHERE status = 'imported' ${own}
+        ORDER BY COALESCE(started_at, created_at) ASC, recording_id ASC LIMIT ?`).all(...(scope ? [scope.email, scope.since] : []), limit) as Row[]).map(r => String(r.recording_id));
+    },
+
+    /** Ask meetings' own Fathom backfill: where the library listing stands. */
+    libraryState(): LibraryState {
+      const r = db.prepare('SELECT * FROM meeting_library_state WHERE id = 1').get() as Row;
+      return {
+        cursor: str(r.cursor), since: str(r.since), startedAt: str(r.started_at), lastSuccessAt: str(r.last_success_at),
+        lastRunAt: str(r.last_run_at), lastError: str(r.last_error), backfillDoneAt: str(r.backfill_done_at),
+      };
+    },
+
+    updateLibraryState(patch: Partial<LibraryState>): LibraryState {
+      const n = { ...this.libraryState(), ...patch };
+      db.prepare(`UPDATE meeting_library_state SET cursor = ?, since = ?, started_at = ?, last_success_at = ?, last_run_at = ?,
+        last_error = ?, backfill_done_at = ? WHERE id = 1`).run(n.cursor, n.since, n.startedAt, n.lastSuccessAt, n.lastRunAt, n.lastError, n.backfillDoneAt);
+      return n;
+    },
+
+    /** Fathom's CRM companies and summary for a meeting, from a library listing. */
+    setLibraryExtras(recordingId: string, extras: { companies: readonly string[]; summary: string | null }, now: string): void {
+      db.prepare(`UPDATE meetings SET companies_json = ?, fathom_summary = COALESCE(?, fathom_summary), updated_at = ?
+        WHERE recording_id = ? AND status != 'forgotten'`).run(JSON.stringify(extras.companies), extras.summary, now, recordingId);
     },
 
     /** The owner's current reading instructions, or the default when none are saved. */
@@ -416,9 +456,13 @@ export function meetingStore(db: Db) {
       };
     },
 
-    list(options: { limit?: number; instructionsHash?: string | null } = {}): MeetingRow[] {
+    /** With a scope, the Meetings page shows only the owner's own recordings in the history window (not the Ask meetings library). */
+    list(options: { limit?: number; instructionsHash?: string | null; scope?: OwnScope | null } = {}): MeetingRow[] {
       const limit = Math.min(Math.max(1, options.limit ?? 200), 500);
-      return rowsWithAnalysis("WHERE m.status != 'forgotten' ORDER BY m.created_at DESC, m.recording_id DESC LIMIT ?", [limit], options.instructionsHash ?? null);
+      const scope = options.scope ?? null;
+      const own = scope ? 'AND m.recorded_by = ? AND m.created_at >= ?' : '';
+      return rowsWithAnalysis(`WHERE m.status != 'forgotten' ${own} ORDER BY m.created_at DESC, m.recording_id DESC LIMIT ?`,
+        [...(scope ? [scope.email, scope.since] : []), limit], options.instructionsHash ?? null);
     },
 
     detail(recordingId: string, instructionsHash: string | null = null): MeetingDetail | null {
@@ -521,6 +565,8 @@ export function meetingStore(db: Db) {
         for (const id of itemIds) db.prepare('DELETE FROM inbox_items WHERE subject_key = ?').run(JSON.stringify(['meeting', id]));
         db.prepare('DELETE FROM meeting_items WHERE recording_id = ?').run(recordingId);
         db.prepare('DELETE FROM meeting_extractions WHERE recording_id = ?').run(recordingId);
+        db.prepare('DELETE FROM ask_chunks WHERE recording_id = ?').run(recordingId);
+        db.prepare('DELETE FROM ask_indexed WHERE recording_id = ?').run(recordingId);
         // A "Looks done?" this meeting suggested on an earlier promise quotes it: withdraw the suggestion.
         db.prepare(`UPDATE meeting_items SET status = 'open', status_source = 'model', status_note = NULL, status_changed_at = ?, updated_at = ?,
             suggested_status = NULL, suggested_evidence_json = '[]'
@@ -528,7 +574,8 @@ export function meetingStore(db: Db) {
             AND EXISTS (SELECT 1 FROM json_each(suggested_evidence_json) WHERE value = ?)`).run(now, now, `meeting:${recordingId}`);
         db.prepare(`UPDATE meetings SET title = 'Forgotten meeting', calendar_title = NULL, url = NULL, share_url = NULL, recorded_by = '',
             attendees_json = '[]', transcript_json = NULL, transcript_hash = NULL, transcript_bytes = NULL, transcript_next_at = NULL,
-            status = 'forgotten', skip_reason = NULL, error = NULL, project_id = NULL, project_source = NULL, updated_at = ?
+            status = 'forgotten', skip_reason = NULL, error = NULL, project_id = NULL, project_source = NULL,
+            companies_json = '[]', fathom_summary = NULL, updated_at = ?
           WHERE recording_id = ?`).run(now, recordingId);
         return true;
       });
@@ -681,6 +728,10 @@ export function meetingStore(db: Db) {
         db.prepare('DELETE FROM meeting_extractions').run();
         db.prepare('DELETE FROM meetings').run();
         db.prepare('DELETE FROM meeting_sync_runs').run();
+        db.prepare(`UPDATE meeting_library_state SET cursor = NULL, since = NULL, started_at = NULL, last_success_at = NULL,
+          last_error = NULL, backfill_done_at = NULL WHERE id = 1`).run();
+        db.prepare('DELETE FROM ask_chunks').run();
+        db.prepare('DELETE FROM ask_indexed').run();
       });
     },
   };

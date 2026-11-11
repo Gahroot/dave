@@ -28,6 +28,8 @@ export type DaveMascotProps = {
   /** Accessible name; defaults to `DAVE is ${MOOD_LABEL[mood]}`. */
   label?: string;
   className?: string;
+  /** Paint one still frame instead of animating (calm motion, idle decoration). */
+  still?: boolean;
 };
 
 export type LedTone = "lit" | "dim" | "oops";

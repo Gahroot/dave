@@ -14,6 +14,7 @@ import { relative } from "../format.ts";
 import { pickTopAction } from "../top-action.ts";
 import { NextBestAction } from "../components/NextBestAction.tsx";
 import { RoadmapPanel } from "../components/RoadmapPanel.tsx";
+import { celebrate } from "../atmosphere/celebrate.ts";
 
 const PAGE_SIZE = 100;
 const FILTERS = [["all", "All"], ["decision", "Needs decision"], ["ready", "Ready to work"], ["waiting", "Waiting"]] as const;
@@ -69,6 +70,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
   const resolve = async (id: string, action: AttentionAction) => {
     if (await onResolve(id, action)) {
       setLastId(action === "undo" ? null : id);
+      if (action !== "undo") celebrate("inbox", action === "tomorrow" ? "Snoozed. See you tomorrow." : undefined);
       setMessage(action === "undo" ? "Reopened locally if this evidence is still current." : action === "tomorrow" ? "Snoozed until 09:00 tomorrow. See History for the stored deadline." : "Saved locally. Upstream tasks are unchanged.");
       heading.current?.focus();
     }
@@ -149,7 +151,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
               })}
             </section>;
           })}
-          {!visible.length && <div className="app-panel"><EmptyState title={page > 0 ? "No items on this page" : rows.length ? "Nothing matches this filter" : "No current attention in loaded evidence"} action={page > 0 ? <Button variant="subtle" color="dark" onClick={() => setPage(0)}>First page</Button> : undefined}>Unchecked or unavailable projects may still need you.</EmptyState></div>}
+          {!visible.length && <div className="app-panel"><EmptyState title={page > 0 ? "No items on this page" : rows.length ? "Nothing matches this filter" : "Inbox zero. DAVE is impressed."} mood={rows.length || page > 0 ? "idle" : "happy"} action={page > 0 ? <Button variant="subtle" color="dark" onClick={() => setPage(0)}>First page</Button> : undefined}>Unchecked or unavailable projects may still need you.</EmptyState></div>}
           {(filtered.length > PAGE_SIZE || page > 0) && <Group p="sm" gap="xs"><Text size="sm" mr="sm">Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))}</Text><Button variant="subtle" color="dark" leftSection={<ChevronLeft size={16} aria-hidden="true" />} disabled={!page} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="subtle" color="dark" rightSection={<ChevronRight size={16} aria-hidden="true" />} disabled={(page + 1) * PAGE_SIZE >= filtered.length} onClick={() => setPage(p => p + 1)}>Next</Button></Group>}
         </div>
       </div>

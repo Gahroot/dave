@@ -3,6 +3,7 @@ import type { Basis, Blocker, EvidenceState, Freshness, Provenance, ReadinessLev
 import { StatusMark } from "../../components/Status.tsx";
 import { BASIS, DELIVERY_FRESHNESS, EVIDENCE_STATE, READINESS_LEVEL } from "../../status.ts";
 import { agoLabel, blockerOwnerText, evidenceFreshness, readinessCells, safeLink } from "../../focus-model.ts";
+import { DaveFace } from "../../atmosphere/DaveStates.tsx";
 
 export function FreshnessMark({ freshness }: { freshness: Freshness }) {
   return <StatusMark spec={DELIVERY_FRESHNESS[freshness]} />;
@@ -43,5 +44,5 @@ export function BlockerList({ blockers }: { blockers: readonly Blocker[] }) {
 }
 
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <Group role="alert" gap="xs" className="feedback-line"><Text size="sm">{message}</Text><Button size="xs" variant="default" onClick={onRetry}>Retry</Button></Group>;
+  return <Group role="alert" gap="xs" className="feedback-line dave-error-line"><DaveFace mood="oops" size={28} /><Text size="sm">{message}</Text><Button size="xs" variant="default" onClick={onRetry}>Retry</Button></Group>;
 }

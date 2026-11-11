@@ -16,6 +16,7 @@ import { useIntelResource } from "./useIntelResource.ts";
 import { PreparedNextPanel, usePreparedNext } from "../../components/NextBestAction.tsx";
 import { ProgressFeed } from "./ProgressFeed.tsx";
 import { RecommendationReview } from "./RecommendationReview.tsx";
+import { DaveLoading } from "../../atmosphere/DaveStates.tsx";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : "Request failed. Retry.";
 
@@ -44,7 +45,7 @@ export function FocusView({ paused }: { paused: boolean }) {
     </PageHeader>
     {pending && <Alert color="blue" role="status" title="Newer information is ready"><Group gap="xs">Your open edit was left alone.<Button size="xs" onClick={applyPending}>Apply update</Button></Group></Alert>}
     {actionError && <ErrorLine message={actionError} onRetry={() => setActionError(null)} />}
-    {loading && !data && <Text role="status">Loading your projects…</Text>}
+    {loading && !data && <DaveLoading line="DAVE is lining up your projects…" rows={4} />}
     {error && <ErrorLine message={data ? `Showing the last loaded information. ${error}` : error} onRetry={reload} />}
     {data && <>
       {!isFirstRun(data) && <PreparedNextPanel next={prepared} />}

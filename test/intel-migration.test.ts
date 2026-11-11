@@ -137,8 +137,8 @@ it("upgrades a v15 database to 16: meeting items gain strength, closed-loop tabl
         VALUES ('mi1', '77', 'commitment', 'Send the quote', 'I will send the quote', 12, 'Me', 'me', '2026-10-01T09:00:00Z', '2026-10-01T09:00:00Z');`);
     db.close();
     db = openDb(home);
-    expect(SCHEMA_VERSION).toBe(16);
-    expect(db.prepare("SELECT version FROM schema_meta").get()).toMatchObject({ version: 16 });
+    expect(SCHEMA_VERSION).toBe(17);
+    expect(db.prepare("SELECT version FROM schema_meta").get()).toMatchObject({ version: 17 });
     expect(db.prepare("SELECT id, text, strength, strength_source, deliverable FROM meeting_items").all()).toEqual([
       { id: "mi1", text: "Send the quote", strength: null, strength_source: null, deliverable: null },
     ]);

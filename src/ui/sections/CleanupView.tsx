@@ -6,6 +6,8 @@ import { triageApi, TriageRequestError } from "../triage-api.ts";
 import { DATA_CHANGED_EVENT, type DataChangedDetail, type DataScope } from "../../voice/types.ts";
 import { batchLine, bucketState, canMarkDone, defaultSelection, groupByBucket, projectOptions, pruneSelection, resultText, selectedEntries, summarySentence, toggleBucket, toggleOne, undoText } from "../cleanup-model.ts";
 import { PageHeader } from "../components/WorkspacePrimitives.tsx";
+import { celebrate } from "../atmosphere/celebrate.ts";
+import { DaveLoading } from "../atmosphere/DaveStates.tsx";
 
 const SCOPES: DataScope[] = ["meetings", "intel", "portfolio"];
 const message = (e: unknown): string => e instanceof TriageRequestError || e instanceof Error ? e.message : "Something went wrong. Retry when ready.";
@@ -87,7 +89,7 @@ export function CleanupView({ bucket }: { bucket: TriageBucket | null }) {
     try {
       const result = await triageApi.apply(chosen.map(e => e.key), action);
       setOutcome({ text: resultText(result, action), batchId: result.batchId });
-      if (result.changed) announceChange(); else setTick(t => t + 1);
+      if (result.changed) { announceChange(); celebrate("cleanup"); } else setTick(t => t + 1);
     } catch (e) { setOutcome({ text: message(e), batchId: null, error: true }); }
     finally { working.current = false; setBusy(null); }
   }, [chosen]);
@@ -127,7 +129,7 @@ export function CleanupView({ bucket }: { bucket: TriageBucket | null }) {
     {error && <Alert color="red" title="Could not load Clean up" role="alert">
       <div className="cleanup-error">{error}<Button size="xs" variant="default" leftSection={<RefreshCw size={14} aria-hidden="true" />} onClick={() => setTick(t => t + 1)}>Retry</Button></div>
     </Alert>}
-    {!preview && loading && !error && <Text role="status">Loading Clean up…</Text>}
+    {!preview && loading && !error && <DaveLoading line="DAVE is sweeping for noise…" rows={4} />}
     {preview && !groups.length && <div className="app-panel"><Text className="panel-empty">Overdue or stale meeting promises, old client asks and drafted decisions show up here when there are some.</Text></div>}
 
     {groups.map(g => {

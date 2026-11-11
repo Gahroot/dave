@@ -1,11 +1,13 @@
 import { TRIAGE_BUCKETS, type TriageBucket } from "../triage/types.ts";
 
-export type Destination = "focus" | "queue" | "projects" | "agents" | "meetings" | "cleanup" | "connections" | "issues" | "voice";
+export type Destination = "focus" | "queue" | "projects" | "agents" | "meetings" | "cleanup" | "connections" | "issues" | "voice" | "ask";
 export type MeetingSection = "promises" | "asks" | "list" | "instructions";
 export type ProjectTab = "overview" | "delivery" | "context";
 export type InboxFilter = "all" | "decision" | "ready" | "waiting";
 export type RunFilter = "all" | "attention" | "active" | "queued" | "finished";
-const destinations = new Set<string>(["focus", "queue", "projects", "agents", "meetings", "cleanup", "connections", "issues", "voice"]);
+const destinations = new Set<string>(["focus", "queue", "projects", "agents", "meetings", "cleanup", "connections", "issues", "voice", "ask"]);
+/** Ask meetings thread ids. */
+const askThreadId = (value: string | null): string | null => value && /^at-[0-9a-f]{24}$/.test(value) ? value : null;
 /** Fathom recording ids are digits only. */
 const recordingId = (value: string | null): string | null => value && /^\d{1,20}$/.test(value) ? value : null;
 const identifier = (value: string | null): string | null => value && /^[a-zA-Z0-9_-]{1,200}$/.test(value) ? value : null;
@@ -31,7 +33,8 @@ export function parseRoute(hash: string) {
     invalidRun: destination === "agents" && rawRun !== undefined && !runId,
     id: identifier(query.get("id")), item: identifier(query.get("item")), delivery: identifier(query.get("delivery")),
     invalidSelection: ["id", "item", "delivery", ...(destination === "focus" ? ["project"] : [])].some(key => query.has(key) && !identifier(query.get(key))) ||
-      (destination === "meetings" && query.has("rec") && !recordingId(query.get("rec"))),
+      (destination === "meetings" && query.has("rec") && !recordingId(query.get("rec"))) ||
+      (destination === "ask" && query.has("thread") && !askThreadId(query.get("thread"))),
     rec: destination === "meetings" ? recordingId(query.get("rec")) : null,
     section: oneOf(query.get("section"), ["promises", "asks", "list", "instructions"] as const, "promises"),
     q: (query.get("q") ?? "").slice(0, 1000), waiting: query.get("waiting") === "1", hidden: query.get("hidden") === "1",
@@ -44,6 +47,8 @@ export function parseRoute(hash: string) {
     meetingItem: meetingItemId(query.get("meetingItem")),
     /** Clean up: which bucket to open (validated; unknown values are dropped). */
     bucket: destination === "cleanup" ? bucketOf(query.get("bucket")) : null,
+    /** Ask meetings: the open thread (validated). */
+    thread: destination === "ask" ? askThreadId(query.get("thread")) : null,
     returnTo: safeReturn(query.get("return")),
   };
 }
@@ -57,7 +62,7 @@ export function routeLink(destination: Destination, values: Record<string, strin
 
 /** No redirects to arbitrary URLs, nested returns, or private text. */
 export function safeReturn(value: string | null): string | null {
-  if (!value || value.length > 2000 || !/^#(focus|queue|projects|agents|meetings|cleanup)(\?|\/|$)/.test(value)) return null;
+  if (!value || value.length > 2000 || !/^#(focus|queue|projects|agents|meetings|cleanup|ask)(\?|\/|$)/.test(value)) return null;
   const [path = "", query = ""] = value.slice(1).split("?");
   const params = new URLSearchParams(query);
   params.delete("return");
@@ -73,5 +78,6 @@ function parseRouteWithoutReturn(path: string, params: URLSearchParams): string 
   if (route.destination === "agents") return routeLink("agents", { view: route.view, project: route.project, handoff: route.handoff, meetingItem: route.meetingItem, filter: route.runFilter }, route.runId);
   if (route.destination === "meetings") return routeLink("meetings", { section: route.section === "promises" ? null : route.section, rec: route.rec });
   if (route.destination === "cleanup") return routeLink("cleanup", { bucket: route.bucket });
+  if (route.destination === "ask") return routeLink("ask", { thread: route.thread });
   return null;
 }

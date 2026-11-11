@@ -4,6 +4,7 @@ import type { MeetingItem } from "../../meetings/types.ts";
 import { IDEA_KIND_LABELS, ITEM_KIND_LABELS, ITEM_STATUS_LABELS, promiseGroup, shortDay, timestamp } from "../meetings-model.ts";
 import { routeLink } from "../navigation.ts";
 import { StatusIcon, StatusMark } from "./Status.tsx";
+import { Avatar } from "../sections/ask/Atmosphere.tsx";
 import { ITEM_KIND, ITEM_STATUS, PROMISE_GROUP, hasRail, type StatusSpec } from "../status.ts";
 
 export type ItemAction = "done" | "dropped" | "open" | "confirm" | "not_yet";
@@ -61,7 +62,7 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
   const kindLabel = showKind ? (idea ? IDEA_KIND_LABELS : ITEM_KIND_LABELS)[item.kind] : "";
   const statusLabel = item.status !== "open" ? ITEM_STATUS_LABELS[item.status] : "";
   const due = item.dueDate ? `Due ${shortDay(item.dueDate)}${item.duePhrase ? ` (“${item.duePhrase}”)` : ""}` : item.duePhrase ? `“${item.duePhrase}”` : "";
-  return <li className="meeting-item" data-tone={hasRail(spec.tone) ? spec.tone : undefined}>
+  return <li className="meeting-item" data-status={item.status} data-tone={hasRail(spec.tone) ? spec.tone : undefined}>
     <div className="meeting-item-grid">
       <StatusIcon spec={spec} />
       <Stack gap={6} className="meeting-item-body">
@@ -76,7 +77,7 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
           </div>
         </Stack>
         <blockquote className="meeting-quote">
-          <span className="meeting-quote-who">{item.speaker}<br /><span className="meeting-quote-time">{timestamp(item.atSeconds)}</span></span>
+          <span className="meeting-quote-who"><Avatar name={item.speaker} size={22} /> {item.speaker}<br /><span className="meeting-quote-time">{timestamp(item.atSeconds)}</span></span>
           <span className="meeting-quote-text">“{item.quote}”{item.meetingUrl ? <> <a className="meeting-quote-link" href={item.meetingUrl} target="_blank" rel="noopener noreferrer">Open in Fathom<ExternalLink size={12} aria-hidden="true" /></a></> : null}</span>
         </blockquote>
         {item.feature && <details className="quiet-details"><summary>Idea: {item.feature.title}</summary><Stack gap={4}><Text size="sm">{item.feature.outcome}</Text><ul className="meeting-checks">{item.feature.acceptance.map(check => <li key={check}><Text size="sm">{check}</Text></li>)}</ul></Stack></details>}

@@ -614,3 +614,108 @@ p.inbox-cluster-note { display: flex; flex-wrap: wrap; align-items: center; gap:
   .cleanup-actionbar { border-color: CanvasText; box-shadow: none; }
   .cleanup-bucket-head h2:focus-visible, .cleanup-page :is(a, button, input):focus-visible { outline-color: Highlight; }
 }
+
+/* ── Atmosphere 2 (11 November 2026): motion tokens, a living shell, delight on progress. ── */
+:root {
+  --motion-fast: 120ms; --motion-base: 200ms; --motion-slow: 360ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1); --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --workspace-motion: var(--motion-base);
+  --app-canvas: #f1f3f8; --app-wash: #e3ebfb;
+  --aurora-a: rgba(24, 89, 183, .10); --aurora-b: rgba(103, 65, 217, .08); --aurora-c: rgba(245, 159, 0, .07);
+}
+:root[data-motion="calm"] { --motion-fast: 0ms; --motion-base: 0ms; --motion-slow: 0ms; }
+
+/* Sidebar: a soft tinted column with DAVE at the top. */
+.workspace-sidebar { background: linear-gradient(180deg, #eef2fb 0, #f4f5f9 260px, #f5f6f8 100%); }
+.workspace-brand { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 16px; }
+.workspace-brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone-blue); box-shadow: 0 0 0 3px rgba(24, 89, 183, .15); animation: brand-breathe 4s ease-in-out infinite; }
+@keyframes brand-breathe { 50% { box-shadow: 0 0 0 6px rgba(24, 89, 183, .05); } }
+.shell-buddy { display: flex; align-items: center; gap: 10px; margin: 0 4px 20px; padding: 8px 10px 8px 6px; border-radius: 12px; background: rgba(255, 255, 255, .7); border: 1px solid var(--panel-border, #e0e4ea); }
+.shell-buddy .dave-mascot { flex: none; }
+.shell-buddy-text { display: grid; min-width: 0; line-height: 1.25; }
+.shell-buddy-text strong { font-size: 13px; color: var(--workspace-ink); font-weight: 600; }
+.shell-buddy-text span { font-size: 12px; color: var(--workspace-muted); }
+.shell-buddy[data-mood="happy"] { animation: buddy-hop var(--motion-slow) var(--ease-spring); }
+@keyframes buddy-hop { 40% { transform: translateY(-3px) scale(1.02); } }
+
+/* Nav: one highlight that glides; links press in. */
+.workspace-nav { position: relative; }
+.workspace-nav-indicator { position: absolute; inset-inline: 0; top: 0; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 2px 6px rgba(16, 24, 40, .05); border: 1px solid #dde3ee; transition: transform var(--motion-slow) var(--ease-out), height var(--motion-slow) var(--ease-out); pointer-events: none; }
+.workspace-nav-indicator::before { content: ""; position: absolute; inset-block: 9px; inset-inline-start: -1px; width: 3px; border-radius: 0 3px 3px 0; background: var(--workspace-accent); }
+.workspace-nav-link { position: relative; transition: background-color var(--motion-fast), color var(--motion-fast), transform var(--motion-fast) var(--ease-out); }
+.workspace-sidebar .workspace-nav-link[aria-current="page"] { background: transparent; }
+.workspace-nav-link:active { transform: scale(.98); }
+.workspace-nav-link:hover svg { transform: translateX(1px) rotate(-4deg); }
+.workspace-nav-link svg { transition: transform var(--motion-base) var(--ease-spring), color var(--motion-fast); }
+.workspace-nav-count { animation: count-pop var(--motion-slow) var(--ease-spring); }
+@keyframes count-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } }
+
+/* Ambient canvas: three very faint blurred glows drifting slowly; CSS only, paused when hidden or calm. */
+.workspace-body { position: relative; isolation: isolate; }
+.workspace-ambient { position: absolute; inset: 0 0 auto; height: 520px; z-index: -1; overflow: hidden; pointer-events: none; }
+.workspace-ambient::before, .workspace-ambient::after { content: ""; position: absolute; width: 60%; height: 420px; border-radius: 50%; filter: blur(60px); will-change: transform; animation: aurora-drift 28s ease-in-out infinite alternate; }
+.workspace-ambient::before { inset-inline-start: -10%; top: -160px; background: radial-gradient(closest-side, var(--aurora-a), transparent), radial-gradient(closest-side at 80% 60%, var(--aurora-c), transparent); }
+.workspace-ambient::after { inset-inline-end: -12%; top: -200px; background: radial-gradient(closest-side, var(--aurora-b), transparent); animation-duration: 36s; animation-direction: alternate-reverse; }
+@keyframes aurora-drift { to { transform: translate3d(8%, 40px, 0) scale(1.08); } }
+:root[data-page-hidden="true"] .workspace-ambient::before, :root[data-page-hidden="true"] .workspace-ambient::after,
+:root[data-page-hidden="true"] .workspace-brand-dot, :root[data-motion="calm"] .workspace-ambient::before,
+:root[data-motion="calm"] .workspace-ambient::after, :root[data-motion="calm"] .workspace-brand-dot { animation-play-state: paused; animation: none; }
+.workspace-header { position: relative; background: rgba(255, 255, 255, .82); backdrop-filter: saturate(1.4) blur(8px); }
+
+/* Page enter: content rises in, the first panels and rows stagger once. */
+.workspace-content.is-entering > * > * { animation: page-rise var(--motion-slow) var(--ease-out) both; }
+.workspace-content.is-entering :is(.app-panel, .workspace-row, .focus-card, .connection-card) { animation: page-rise var(--motion-slow) var(--ease-out) both; }
+.workspace-content.is-entering :is(.app-panel, .workspace-row):nth-child(2) { animation-delay: 40ms; }
+.workspace-content.is-entering :is(.app-panel, .workspace-row):nth-child(3) { animation-delay: 80ms; }
+.workspace-content.is-entering :is(.app-panel, .workspace-row):nth-child(4) { animation-delay: 120ms; }
+.workspace-content.is-entering :is(.app-panel, .workspace-row):nth-child(n+5) { animation-delay: 160ms; }
+@keyframes page-rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* Panels and buttons: a little response under the hand. */
+.app-panel { transition: box-shadow var(--motion-base) var(--ease-out), border-color var(--motion-base); }
+.app-panel:hover { box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 6px 18px rgba(16, 24, 40, .07); }
+.mantine-Button-root:not(:disabled):not([data-disabled]):active { transform: translateY(1px) scale(.97); }
+.mantine-Button-root { transition: transform var(--motion-fast) var(--ease-out), background-color var(--motion-fast), box-shadow var(--motion-fast); }
+.count-pill { transition: transform var(--motion-base) var(--ease-spring); }
+.status-tile { transition: transform var(--motion-base) var(--ease-spring); }
+.workspace-row:hover .status-tile { transform: scale(1.08); }
+
+/* Disclosures open smoothly where the browser can animate to auto height. */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content { block-size: 0; overflow: clip; transition: block-size var(--motion-base) var(--ease-out), content-visibility var(--motion-base) allow-discrete; }
+  details[open]::details-content { block-size: auto; }
+}
+.status-group-chevron { transition: transform var(--motion-base) var(--ease-out); }
+
+/* Loading, empty and error states with DAVE. */
+.dave-loading { display: grid; gap: 14px; padding: 18px; background: var(--workspace-surface); border: 1px solid var(--panel-border, #e0e4ea); border-radius: 12px; }
+.dave-loading-head { display: flex; align-items: center; gap: 10px; color: var(--workspace-muted); font-size: 14px; }
+.dave-skeleton { display: grid; gap: 10px; }
+.dave-skeleton-line { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eceff4 0, #f7f8fb 40%, #eceff4 80%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -150% 0; } }
+.dave-face { display: inline-flex; }
+.empty-state .dave-face { margin-bottom: -2px; }
+.dave-oops { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid #f1c3c3; border-radius: 12px; background: #fff7f7; color: var(--workspace-ink); }
+.dave-oops strong { display: block; color: var(--tone-red); }
+
+/* Celebration toast: DAVE on a small dark stage, bottom centre, with a sparkle burst. */
+.dave-celebration { position: fixed; z-index: 400; inset-inline: 0; bottom: 28px; margin-inline: auto; width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 8px; border-radius: 999px; background: #0f1117; color: #f4f6fb; font-weight: 500; box-shadow: 0 8px 28px rgba(15, 17, 23, .28), 0 0 0 1px rgba(255, 255, 255, .06) inset; animation: toast-in var(--motion-slow) var(--ease-spring) both, toast-out var(--motion-slow) var(--ease-out) 2.25s forwards; pointer-events: none; }
+.dave-celebration-burst { position: absolute; left: 50%; bottom: 0; width: 320px; height: 220px; transform: translateX(-50%); pointer-events: none; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.94); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 768px) {
+  .settings-trigger.mantine-ActionIcon-root { position: absolute; top: 8px; inset-inline-end: calc(var(--workspace-gutter) - 4px); width: 44px; height: 44px; }
+  .dave-celebration { bottom: 96px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-ambient, .workspace-nav-indicator { transition: none; }
+  .workspace-ambient::before, .workspace-ambient::after, .workspace-brand-dot, .dave-skeleton-line { animation: none; }
+}
+@media (forced-colors: active) {
+  .workspace-ambient { display: none; }
+  .workspace-nav-indicator { border-color: Highlight; background: Canvas; }
+  .dave-celebration { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .dave-skeleton-line { background: GrayText; }
+}

@@ -88,6 +88,7 @@ export function webRouteToPhoneHref(hash: string): string | null {
     case "cleanup": return route.bucket ? `/cleanup?bucket=${route.bucket}` : "/cleanup";
     case "connections": return "/connections";
     case "issues": return "/issues";
+    case "ask": return null;
     case "voice": return "/voice";
   }
 }

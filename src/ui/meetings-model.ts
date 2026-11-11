@@ -112,3 +112,33 @@ export function runSummary(run: SyncRun): string {
   const outcome = run.outcome === "ok" ? "Finished" : run.outcome === "partial" ? "Partly finished" : run.outcome === "skipped" ? "Skipped" : "Failed";
   return `${outcome}${parts.length ? `: ${parts.join(", ")}` : run.outcome === "ok" ? ": nothing new" : ""}${run.error ? `. ${run.error}` : ""}`;
 }
+
+/** People for an avatar stack: named first (stable order), at most `max`, plus how many more. Never invents names. */
+export function attendeeFaces(attendees: readonly { name: string | null; email: string | null }[], max = 4): { faces: { key: string; name: string }[]; more: number } {
+  const seen = new Set<string>(), all: { key: string; name: string }[] = [];
+  for (const a of attendees) {
+    const key = (a.email ?? a.name ?? "").trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key); all.push({ key, name: a.name?.trim() || a.email || key });
+  }
+  return { faces: all.slice(0, max), more: Math.max(0, all.length - max) };
+}
+
+/** External company domains (sorted, unique) for badges. */
+export function companyDomains(attendees: readonly { external?: boolean; domain: string | null }[]): string[] {
+  return [...new Set(attendees.filter(a => a.external && a.domain).map(a => (a.domain ?? "").toLowerCase()))].sort();
+}
+
+/** Meetings grouped by local day, newest day first, keeping the input order inside a day. */
+export function meetingDays<T extends { startedAt: string | null; createdAt: string }>(meetings: readonly T[]): { day: string; label: string; meetings: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const m of meetings) {
+    const d = new Date(Date.parse(m.startedAt ?? m.createdAt));
+    const day = Number.isNaN(d.getTime()) ? "unknown" : localDay(d);
+    groups.set(day, [...(groups.get(day) ?? []), m]);
+  }
+  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([day, list]) => ({
+    day, meetings: list,
+    label: day === "unknown" ? "Date unknown" : shortDay(day) && new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }),
+  }));
+}

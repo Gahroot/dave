@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Group, List, Stack, Text, TextInput, Textarea, Title } from "@mantine/core";
 import { ArrowRight, Check, CircleDashed, Copy, Undo2, X } from "lucide-react";
 import type { DeliveryProgress, Lane, Move, ProjectIntel, Proposal, SuggestedTask } from "../../../intel/types.ts";
@@ -9,6 +9,7 @@ import { intelApi } from "../../intel-api.ts";
 import { DELIVERY_STEP, LANE, MOVE_KIND, PROMISE_GROUP, TASK_STATE, type StatusSpec } from "../../status.ts";
 import { PanelHead } from "../../components/WorkspacePrimitives.tsx";
 import { ProvenanceList } from "./parts.tsx";
+import { celebrate } from "../../atmosphere/celebrate.ts";
 
 /**
  * The delivery workbench inside a project. Every list uses one row anatomy (lead mark, one bold line, one muted
@@ -158,13 +159,15 @@ function MoveRow({ m, data, busy, run, reveal }: PlanProps & { m: Move }) {
   const [goalOpen, setGoalOpen] = useState(false);
   const [date, setDate] = useState("");
   const proposal = m.proposalId ? data.proposals.find(p => p.id === m.proposalId) ?? null : null;
-  const go = (work: () => Promise<ProjectIntel>) => run(key, work);
+  // `ok` buttons are positive moves; they arm a cheer that fires only if the save succeeds.
+  const cheer = useRef(false);
+  const go = (work: () => Promise<ProjectIntel>) => { const happy = cheer.current; cheer.current = false; return run(key, work).then(done => { if (done && happy) celebrate("focus"); return done; }); };
   const decide = (accept: boolean, lane?: Lane) => {
     const id = m.proposalId;
     if (id) void go(async () => { await (accept ? intelApi.accept(id, undefined, lane) : intelApi.reject(id)); return intelApi.project(pid); });
   };
   const ok = (label: string, onClick: () => void, color?: string) =>
-    <Button size="xs" color={color} leftSection={<Check size={14} aria-hidden="true" />} loading={working} disabled={off} onClick={onClick}>{label}</Button>;
+    <Button size="xs" color={color} leftSection={<Check size={14} aria-hidden="true" />} loading={working} disabled={off} onClick={() => { cheer.current = true; onClick(); cheer.current = false; }}>{label}</Button>;
   const quiet = (label: string, onClick: () => void, icon?: ReactNode) =>
     <Button size="xs" variant="default" leftSection={icon} disabled={!!busy} onClick={onClick}>{label}</Button>;
   const reject = <Button size="xs" variant="subtle" color="red" leftSection={<X size={14} aria-hidden="true" />} disabled={!!busy} onClick={() => decide(false)} aria-label={`Reject: ${m.title}`}>Reject</Button>;

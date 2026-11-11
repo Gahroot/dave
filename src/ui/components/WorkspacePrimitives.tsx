@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Button, Group, Stack, Text, Title } from "@mantine/core";
-import { ChevronLeft, Inbox } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
+import { DaveFace } from "../atmosphere/DaveStates.tsx";
+import type { DaveMood } from "../mascot/types.ts";
 import type { StatusSpec, Tone } from "../status.ts";
 import { CountPill, StatusTile } from "./Status.tsx";
 
@@ -27,6 +29,7 @@ export function DetailHeader({ title, back, backLabel, children }: { title: stri
 export function NextActionRow({ title, state, children, action }: { title: ReactNode; state?: string; children?: ReactNode; action?: ReactNode }) {
   return <section className="next-action-row" aria-label="Next action"><Group justify="space-between" align="flex-start"><Stack gap={4}>{state && <Text size="sm" c="dimmed">{state}</Text>}<div>{title}</div>{children}</Stack>{action}</Group></section>;
 }
-export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <section className="empty-state"><span className="empty-state-icon" aria-hidden="true"><Inbox size={24} /></span><Title order={3}>{title}</Title>{children && <Text c="dimmed">{children}</Text>}{action}</section>;
+/** Empty states lead with a still DAVE face: `happy` when the list is clear, `idle` otherwise. */
+export function EmptyState({ title, children, action, mood = "idle" }: { title: string; children?: ReactNode; action?: ReactNode; mood?: DaveMood }) {
+  return <section className="empty-state"><DaveFace mood={mood} /><Title order={3}>{title}</Title>{children && <Text c="dimmed">{children}</Text>}{action}</section>;
 }
