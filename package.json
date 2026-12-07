@@ -12,6 +12,7 @@
     "start": "npm run build && node --experimental-strip-types src/server/index.ts",
     "server": "node --experimental-strip-types src/server/index.ts",
     "typecheck": "tsc --noEmit",
+    "service": "node --experimental-strip-types scripts/service.ts",
     "test": "vitest run",
     "desktop:stage": "node scripts/desktop/stage-node.mjs && node scripts/desktop/stage-server.mjs",
     "desktop:dev": "npm run desktop:stage && tauri dev",

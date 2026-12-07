@@ -110,6 +110,9 @@ The app uses the same storage as `npm start`: `~/.portfolio-command-center`
 one stops with "Another DAVE runtime is using this app home". Quit the other
 server first, or point one of them at a different `PCC_HOME`.
 
+To keep DAVE running without the window (for Pew and the phone), install the
+login service: `npm run service -- install` (`service.md`).
+
 Phone access works the same as in the browser: **Connections → Phone** opens
 the opt-in LAN listener (default port 4318, `PCC_MOBILE_PORT`). See
 `mobile-pairing.md`.
