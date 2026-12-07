@@ -69,7 +69,7 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   // Rejecting a "Confirm commitment" decision also drops its still-open meeting promise (called at runtime only).
   // Linked work events (EZ Coder runs, commits, merged PRs) feed code evidence; every re-rank is logged in the ledger.
   const intel = intelService(db, {
-    latest: () => repo.latest(), onCommitmentRejected: (ids) => dropRejectedPromises(ids),
+    latest: () => repo.latest(), latestRevision: () => repo.latestRevision(), onCommitmentRejected: (ids) => dropRejectedPromises(ids),
     workEvidence: (projectId) => readWorkEvidence(db, projectId, new Date()),
     onRecommendations: (snapshot) => ledger.observe(snapshot),
   });

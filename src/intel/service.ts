@@ -33,6 +33,12 @@ const STALE_MS = 24 * 3_600_000;
 
 export type IntelServiceOptions = {
   latest: () => Portfolio | null;
+  /**
+   * A cheap key that changes whenever `latest()` would return a different snapshot (the snapshot row id). When given,
+   * the parsed snapshot is reused until the key changes instead of being read and parsed on every project lookup.
+   * Without it, `latest()` is called each time.
+   */
+  latestRevision?: () => string | null;
   now?: () => Date;
   /** Off by default. Core rules never need it; tests never provide one. */
   hook?: IntelModelHook;
@@ -74,8 +80,23 @@ export function intelService(db: Db, options: IntelServiceOptions) {
   const directions = directionStore(db);
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  function allProjects(): PortfolioProject[] { const l = options.latest(); return l ? [...l.active, ...l.other] : []; }
-  function findProject(id: string): PortfolioProject | undefined { return allProjects().find((p) => p.id === id); }
+  // The scan snapshot is large (hundreds of KB of JSON) and was read and parsed on every project-name lookup, which
+  // made one focus or proposal read take tens of seconds. Reuse the parsed snapshot (read-only here) while its
+  // revision is unchanged, with the projects indexed by id.
+  let latestMemo: { rev: string | null; value: Portfolio | null; all: PortfolioProject[]; byId: Map<string, PortfolioProject> } | null = null;
+  function snapshot(): { value: Portfolio | null; all: PortfolioProject[]; byId: Map<string, PortfolioProject> } {
+    const rev = options.latestRevision ? options.latestRevision() : undefined;
+    if (rev !== undefined && latestMemo && latestMemo.rev === rev) return latestMemo;
+    const value = options.latest();
+    const all = value ? [...value.active, ...value.other] : [];
+    const byId = new Map<string, PortfolioProject>();
+    for (const p of all) if (!byId.has(p.id)) byId.set(p.id, p);
+    const fresh = { rev: rev ?? null, value, all, byId };
+    latestMemo = rev !== undefined ? fresh : null;
+    return fresh;
+  }
+  function allProjects(): PortfolioProject[] { return [...snapshot().all]; }
+  function findProject(id: string): PortfolioProject | undefined { return snapshot().byId.get(id); }
   function knownProject(id: string): boolean {
     return !!findProject(id) || !!db.prepare("SELECT 1 FROM projects WHERE id=?").get(id) || store.items(id).length > 0 || !!store.outcome(id);
   }
@@ -95,7 +116,7 @@ export function intelService(db: Db, options: IntelServiceOptions) {
     else if (sync.keyState === "invalid") out.push({ source: "fathom", state: "unavailable", lastSyncAt: sync.lastSuccessAt, detail: sync.lastError ?? "Fathom key rejected" });
     else if (sync.failures > 0 || sync.backoffUntil) out.push({ source: "fathom", state: "degraded", lastSyncAt: sync.lastSuccessAt, detail: sync.lastError ?? "Recent sync failures" });
     else out.push({ source: "fathom", state: "ok", lastSyncAt: sync.lastSuccessAt, detail: null });
-    const latest = options.latest();
+    const latest = snapshot().value;
     if (!latest) out.push({ source: "git", state: "unavailable", lastSyncAt: null, detail: "No project scan has run yet" });
     else {
       const bad = [...latest.active, ...latest.other].filter((p) => p.scanStatus === "unavailable" || p.scanStatus === "cached" || !p.exists);

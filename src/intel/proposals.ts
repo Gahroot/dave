@@ -69,22 +69,97 @@ const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
+ * Case folding exactly as a non-unicode `i` RegExp compares UTF-16 code units (ECMA-262 Canonicalize): the single
+ * upper-case code unit, unless upper-casing yields several units or maps a non-ASCII unit to ASCII. A literal `gi`
+ * pattern matches a text exactly where its folded form occurs in the folded text, so the folded strings tell, without
+ * running any RegExp, which quote patterns can match.
+ */
+let FOLD: Uint16Array | null = null;
+function fold(s: string): string {
+  if (!FOLD) {
+    FOLD = new Uint16Array(65536);
+    for (let c = 0; c < 65536; c++) {
+      const u = String.fromCharCode(c).toUpperCase();
+      FOLD[c] = u.length !== 1 || (c >= 128 && u.charCodeAt(0) < 128) ? c : u.charCodeAt(0);
+    }
+  }
+  const table = FOLD;
+  let out = "";
+  for (let i = 0; i < s.length; i += 4096) {
+    const chunk = new Uint16Array(Math.min(4096, s.length - i));
+    for (let j = 0; j < chunk.length; j++) chunk[j] = table[s.charCodeAt(i + j)] ?? 0;
+    out += String.fromCharCode(...chunk);
+  }
+  return out;
+}
+
+/** Every quote pattern sanitize() removes, in the order it removes them, indexed by the first KEY folded characters. */
+type QuoteMatcher = { patterns: { re: RegExp; folded: string }[]; byKey: Map<string, number[]> };
+const KEY = 12; // no pattern is shorter: whole quotes are at least 12 characters, 8-word runs at least 15
+const EMPTY_MATCHER: QuoteMatcher = { patterns: [], byKey: new Map() };
+const matchers = new WeakMap<readonly string[], { length: number; matcher: QuoteMatcher }>();
+const literal = (s: string): RegExp => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+
+function quoteMatcher(quotes: readonly string[]): QuoteMatcher {
+  if (!quotes.length) return EMPTY_MATCHER;
+  const hit = matchers.get(quotes);
+  if (hit && hit.length === quotes.length) return hit.matcher;
+  const patterns: QuoteMatcher["patterns"] = [];
+  for (const q of quotes) {
+    const n = q.trim();
+    if (n.length < 12) continue;
+    // Literal (case-insensitive) match of the whole quote, and of any 8-word run from it.
+    const texts = [n];
+    const words = n.split(/\s+/);
+    for (let i = 0; i + 8 <= words.length; i++) texts.push(words.slice(i, i + 8).join(" "));
+    for (const t of texts) patterns.push({ re: literal(t), folded: fold(t) });
+  }
+  const byKey = new Map<string, number[]>();
+  patterns.forEach((p, i) => {
+    const k = p.folded.slice(0, KEY);
+    const list = byKey.get(k);
+    if (list) list.push(i); else byKey.set(k, [i]);
+  });
+  const matcher = { patterns, byKey };
+  matchers.set(quotes, { length: quotes.length, matcher });
+  return matcher;
+}
+
+/** The patterns (index > after) whose folded text occurs in the folded text, ascending. */
+function candidates(m: QuoteMatcher, folded: string, after: number): number[] {
+  const found = new Set<number>();
+  for (let i = 0; i + KEY <= folded.length; i++) {
+    const list = m.byKey.get(folded.slice(i, i + KEY));
+    if (list) for (const p of list) if (p > after && !found.has(p) && folded.includes(m.patterns[p]!.folded)) found.add(p);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+/**
+ * Applies every quote pattern in order, each to the text the previous ones left (identical to running all of them),
+ * but runs only the patterns that occur, re-checking after each actual removal.
+ */
+function removeQuotes(text: string, m: QuoteMatcher): string {
+  if (!m.patterns.length || text.length < KEY) return text;
+  let out = text;
+  let pending = candidates(m, fold(out), -1);
+  while (pending.length) {
+    const p = pending[0]!;
+    const next = out.split(m.patterns[p]!.re).join("[quote removed]");
+    if (next === out) { pending = pending.slice(1); continue; }
+    out = next;
+    pending = candidates(m, fold(out), p);
+  }
+  return out;
+}
+
+/**
  * Integration-safe text: secrets redacted, links and e-mail addresses removed, any known verbatim meeting quote (or an
  * eight-word run of one) cut out, single-spaced and clipped. `quotes` are the private quotes this text must never carry.
  */
 export function sanitize(text: string, max: number, quotes: readonly string[] = [], keepLines = false): string {
   let out = redactSecrets(text).replace(URL, "[link removed]").replace(WWW, "[link removed]").replace(EMAIL, "[email removed]");
-  for (const q of quotes) {
-    const n = q.trim();
-    if (n.length < 12) continue;
-    // Literal (case-insensitive) match of the whole quote, and of any 8-word run from it.
-    out = out.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")).join("[quote removed]");
-    const words = n.split(/\s+/);
-    for (let i = 0; i + 8 <= words.length; i++) {
-      const run = words.slice(i, i + 8).join(" ");
-      out = out.split(new RegExp(run.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")).join("[quote removed]");
-    }
-  }
+  out = removeQuotes(out, quoteMatcher(quotes));
   out = keepLines ? out.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trimEnd()).join("\n").trim() : out.replace(/\s+/g, " ").trim();
   return out.length <= max ? out : `${out.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
@@ -144,14 +219,39 @@ export function createProposalService(opts: { db: Db; intel: ProposalSource; now
     try { return meetings.items({ statuses: ["open", "planned", "looks_done", "done", "dropped"], limit: 1000 }); } catch { return []; }
   }
 
-  function fromObjective(o: Objective, projects: Map<string, Project>, all: Project[], byMeetingId: Map<string, MeetingItem>, quotes: string[]): ObjectiveProposal {
+  /** Per-read lookups shared by every proposal built in one request (items and desired outcome are per project). */
+  type Context = { projects: Map<string, Project>; all: Project[]; byMeetingId: Map<string, MeetingItem>; quotes: string[]; items: Map<string, IntelItem[]>; desired: Map<string, string | null> };
+  function context(): Context & { meetingItems: MeetingItem[] } {
+    const all = opts.intel.portfolioProjects().map((p) => ({ ...p, path: projectKey(p.path) }));
+    const items = meetingItems();
+    return {
+      projects: new Map(all.map((p) => [p.id, p])), all, meetingItems: items, byMeetingId: new Map(items.map((m) => [m.id, m])),
+      quotes: items.map((m) => m.quote).filter((q) => q && q.trim().length >= 12), items: new Map(), desired: new Map(),
+    };
+  }
+  function itemsOf(ctx: Context, projectId: string): IntelItem[] {
+    let items = ctx.items.get(projectId);
+    if (!items) {
+      try { items = opts.intel.store.items(projectId); } catch { items = []; }
+      ctx.items.set(projectId, items);
+    }
+    return items;
+  }
+  function desiredOf(ctx: Context, projectId: string): string | null {
+    if (ctx.desired.has(projectId)) return ctx.desired.get(projectId) ?? null;
+    let desired: string | null = null;
+    try { desired = opts.intel.projectIntel(projectId).outcome?.desiredOutcome ?? null; } catch { desired = null; }
+    ctx.desired.set(projectId, desired);
+    return desired;
+  }
+
+  function fromObjective(o: Objective, ctx: Context): ObjectiveProposal {
+    const { projects, all, byMeetingId, quotes } = ctx;
     const project = projects.get(o.projectId);
-    let items: IntelItem[] = [];
-    try { items = opts.intel.store.items(o.projectId); } catch { items = []; }
+    const items = itemsOf(ctx, o.projectId);
     const targets = o.targetItemIds.map((id) => items.find((i) => i.id === id)).filter((i): i is IntelItem => !!i);
     const backing = targets.flatMap((t) => t.provenance.filter((p) => p.sourceKind === "meeting" && p.sourceId).map((p) => byMeetingId.get(p.sourceId ?? ""))).filter((m): m is MeetingItem => !!m);
-    let desired: string | null = null;
-    try { desired = opts.intel.projectIntel(o.projectId).outcome?.desiredOutcome ?? null; } catch { desired = null; }
+    const desired = desiredOf(ctx, o.projectId);
     const s = (t: string, max: number) => sanitize(t, max, quotes);
 
     const workTexts = [...targets.flatMap((t) => [t.title, t.detail ?? "", ...t.acceptance]), ...backing.flatMap((m) => [m.text, m.deliverable ?? "", m.feature?.title ?? "", m.feature?.outcome ?? "", ...(m.feature?.acceptance ?? [])])];
@@ -217,21 +317,27 @@ export function createProposalService(opts: { db: Db; intel: ProposalSource; now
     });
   }
 
+  const isIdea = (m: MeetingItem, projects: Map<string, Project>): boolean => m.strength === "tentative" && m.status === "open" && !!m.projectId && !projects.get(m.projectId)?.hidden;
+
   function list(): ObjectiveProposal[] {
-    const all = opts.intel.portfolioProjects().map((p) => ({ ...p, path: projectKey(p.path) }));
-    const projects = new Map(all.map((p) => [p.id, p]));
-    const items = meetingItems();
-    const byMeetingId = new Map(items.map((m) => [m.id, m]));
-    const quotes = items.map((m) => m.quote).filter((q) => q && q.trim().length >= 12);
-    const out = opts.intel.objectives().filter((o) => !projects.get(o.projectId)?.hidden).map((o) => fromObjective(o, projects, all, byMeetingId, quotes));
-    const ideas = items.filter((m) => m.strength === "tentative" && m.status === "open" && m.projectId && !projects.get(m.projectId)?.hidden);
-    out.push(...ideas.map((m) => fromIdea(m, projects, quotes)));
+    const ctx = context();
+    const out = opts.intel.objectives().filter((o) => !ctx.projects.get(o.projectId)?.hidden).map((o) => fromObjective(o, ctx));
+    out.push(...ctx.meetingItems.filter((m) => isIdea(m, ctx.projects)).map((m) => fromIdea(m, ctx.projects, ctx.quotes)));
     return out.sort((a, b) => Number(b.executable) - Number(a.executable) || a.proposalId.localeCompare(b.proposalId));
+  }
+
+  /** One proposal, built alone: the same result as finding it in list(), without building every other proposal. */
+  function one(id: string): ObjectiveProposal | null {
+    const ctx = context();
+    const o = opts.intel.objectives().find((x) => x.id === id && !ctx.projects.get(x.projectId)?.hidden);
+    if (o) return fromObjective(o, ctx);
+    const m = ctx.meetingItems.find((x) => isIdea(x, ctx.projects) && tentativeId(x.id) === id);
+    return m ? fromIdea(m, ctx.projects, ctx.quotes) : null;
   }
 
   return {
     list(): ObjectiveProposalList { return { schema: PROPOSAL_LIST_SCHEMA, generatedAt: now().toISOString(), proposals: list() }; },
-    get(id: string): ObjectiveProposal | null { return ID.test(id) ? list().find((p) => p.proposalId === id) ?? null : null; },
+    get(id: string): ObjectiveProposal | null { return ID.test(id) ? one(id) : null; },
     /**
      * Target item ids and project for an objective id, also after the objective left the ranking (its id is a hash of
      * project, category and target key, so commitment and build objectives can be recomputed from the stored items).

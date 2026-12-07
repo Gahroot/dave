@@ -82,6 +82,9 @@ export function repo(db: Db) {
     latestSnapshot: db.prepare(
       "SELECT payload FROM snapshots ORDER BY generated_at DESC, rowid DESC LIMIT 1",
     ),
+    latestSnapshotId: db.prepare(
+      "SELECT id FROM snapshots ORDER BY generated_at DESC, rowid DESC LIMIT 1",
+    ),
     trimSnapshots: db.prepare(
       "DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY generated_at DESC, rowid DESC LIMIT 20)",
     ),
@@ -317,6 +320,12 @@ export function repo(db: Db) {
     latest(): Portfolio | null {
       const row = q.latestSnapshot.get() as { payload: string } | undefined;
       return row ? parse<Portfolio>(row.payload) : null;
+    },
+
+    /** Id of the snapshot `latest()` returns (null when none): a cheap revision key for caching the parsed snapshot. */
+    latestRevision(): string | null {
+      const row = q.latestSnapshotId.get() as { id: string } | undefined;
+      return row ? String(row.id) : null;
     },
 
     issues(limit = 200): PortfolioIssue[] {
