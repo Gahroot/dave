@@ -35,6 +35,8 @@ export type WorkServiceOptions = {
    * Play evidence links through the recommendation log and the objectives DAVE currently shows.
    */
   resolveObjective?: (objectiveId: string) => { projectId: string; itemIds: string[] } | null;
+  /** Every non-hidden project DAVE knows (any tier). Play evidence maps to these; only `projects` are scanned. */
+  knownProjects?: () => WorkProject[];
 };
 
 export type WorkService = {
@@ -93,10 +95,13 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       health({ source: "ezcoder", state: "degraded", lastRunAt: at, detail: "Could not read EZ Coder sessions" });
     }
     // EZ Coder Play: coder sessions (same transcript format, markers in the prompt) and the evidence export.
+    // Play works on projects DAVE proposed, which need not be in today's active tier: map them against every known
+    // project (reading only Play's own files, never scanning those repos).
+    const playProjects = withKnownProjects(projects);
     const playEvidence = new Map<string, PlayEvidence>();
     try {
       for (const r of await scanEzcoderRuns(db, { ...paths, ezcoder: { ...paths.ezcoder, sessions: paths.ezcoder.playSessions } }, at, signal, "play-sessions")) {
-        const p = await projectForCwd(r.cwd, projects, paths.home);
+        const p = await projectForCwd(r.cwd, playProjects, paths.home);
         if (!p) continue;
         out.push({ projectId: p.id, source: "ezcoder", ref: `play-session:${r.sessionId}:${r.generation}`, kind: "run_finished", outcome: r.outcome, title: r.title, summary: r.summary, at: r.at, marker: r.marker });
       }
@@ -105,7 +110,7 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
         const outcome = workOutcomeOf(e.state);
         if (!outcome) continue;
         const resolved = e.proposalId ? safeResolve(e.proposalId) : null;
-        const primary = (resolved && projects.find((p) => p.id === resolved.projectId)) ?? await firstJobProject(e, projects);
+        const primary = (resolved && playProjects.find((p) => p.id === resolved.projectId)) ?? await firstJobProject(e, playProjects);
         if (!primary) continue;
         const ref = `play:${e.objectiveId}:${e.state}`;
         playEvidence.set(hash("work", "ezcoder", primary.id, ref), e);
@@ -138,6 +143,14 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       }
     }
     return out;
+  }
+
+  /** The active projects plus every other project DAVE knows (not hidden by the owner). */
+  function withKnownProjects(active: WorkProject[]): WorkProject[] {
+    let known: WorkProject[] = [];
+    try { known = (opts.knownProjects ?? (() => []))(); } catch { known = []; }
+    const ids = new Set(active.map((p) => p.id));
+    return [...active, ...known.filter((p) => !ids.has(p.id))];
   }
 
   let pendingPlay = new Map<string, PlayEvidence>();

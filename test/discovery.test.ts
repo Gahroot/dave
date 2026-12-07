@@ -48,6 +48,15 @@ describe("discovery adapters", () => {
     );
   });
 
+  it("does not treat EZ Coder Play's own folders (captain channels) as projects", async () => {
+    const { home, alpha, paths } = fixtureHome();
+    const channel = path.join(home, ".ezcoder", "play", "channels", "o-abc12345");
+    fs.mkdirSync(channel, { recursive: true });
+    writeText(path.join(paths.ezcoder.sessions, "channel_dir", "2026-01-02T00-00-00Z_b.jsonl"), JSON.stringify({ type: "session", cwd: channel }) + "\n{}\n");
+    const found = (await ezcoderDiscovery(paths).discover()).data.filter((p) => p.source === "ezcoder-sessions");
+    expect(found.map((p) => canonicalPath(p.rawPath))).toEqual([canonicalPath(alpha)]);
+  });
+
   it("does not merge different projects that share a display name", async () => {
     const { home, paths } = fixtureHome();
     const beta = path.join(home, "other", "alpha");

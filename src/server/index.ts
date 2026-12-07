@@ -144,6 +144,11 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
       return latest ? latest.active.filter((p) => p.exists && !p.override.hidden)
         .map((p) => ({ id: p.id, name: p.name, path: p.canonicalPath })).sort((a, b) => a.id.localeCompare(b.id)) : [];
     },
+    knownProjects: () => {
+      const latest = repo.latest();
+      return latest ? [...latest.active, ...latest.other].filter((p) => p.exists && !p.override.hidden)
+        .map((p) => ({ id: p.id, name: p.name, path: p.canonicalPath })).sort((a, b) => a.id.localeCompare(b.id)) : [];
+    },
   });
   app.addHook("onClose", async () => { work.close(); });
   work.onProgress((report) => ledger.onProgress(report));

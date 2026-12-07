@@ -13,7 +13,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { for (const c of cleanups.splice(0)) c(); });
 const PROMISE = "mi-0000000000000000000000a1";
 
-async function setup() {
+async function setup(opts: { inactive?: boolean } = {}) {
   const root = workRoot();
   const paths = sourcePaths(path.join(root, "home"), path.join(root, "app"));
   const repo = path.join(paths.home, "code", "acme");
@@ -27,7 +27,9 @@ async function setup() {
   for (const p of h.intel.store.pendingProposals().filter((p) => p.kind === "new_commitment")) h.intel.resolveProposal(p.id, true, null);
   const proposals = createProposalService({ db: h.db, intel: h.intel });
   const proposal = proposals.list().proposals.find((p) => p.executable)!;
-  const work = createWorkService({ db: h.db, paths, intel: h.intel, projects: () => [{ id: "p1", name: "Acme", path: repo }], now: () => clock, resolveObjective: (id) => proposals.resolve(id) });
+  const acme = [{ id: "p1", name: "Acme", path: repo }];
+  // inactive: the project dropped out of the active tier (only known), as quiet repos Play works on do.
+  const work = createWorkService({ db: h.db, paths, intel: h.intel, projects: () => (opts.inactive ? [] : acme), knownProjects: () => acme, now: () => clock, resolveObjective: (id) => proposals.resolve(id) });
   cleanups.push(() => { work.close(); h.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const writeEvidence = (state: string, extra: object = {}) => {
     fs.mkdirSync(paths.ezcoder.playEvidence, { recursive: true });
@@ -97,6 +99,14 @@ describe("EZ Coder Play evidence intake (read-only)", () => {
     expect(promise(h).status).toBe("looks_done");
     expect(promise(h).status).not.toBe("done");
     expect(item(h, proposal.targetItemIds).status).not.toBe("done");
+  });
+
+  it("observes Play work on a project outside the active tier (known, not scanned)", async () => {
+    const { h, work, writeEvidence, proposal } = await setup({ inactive: true });
+    writeEvidence("completed");
+    expect((await work.poll()).events).toBe(1);
+    expect(observed(h, proposal.targetItemIds)).toBe("proposed");
+    expect(promise(h)).toMatchObject({ status: "looks_done", statusSource: "evidence" });
   });
 
   it("links Play coder sessions by their DAVE markers", async () => {

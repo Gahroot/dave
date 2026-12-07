@@ -63,8 +63,9 @@ export function ezcoderDiscovery(paths: SourcePaths): DiscoveryAdapter {
       const sessions = await readEzcoderSessionDirs(paths);
       issues.push(...sessions.issues);
       for (const s of sessions.data) {
-        // Decoded dir names can be wrong, so only trust ones that exist.
-        if (s.cwd && pathExists(s.cwd)) {
+        // Decoded dir names can be wrong, so only trust ones that exist. Play's own folders (captain channels,
+        // job worktrees under ~/.ezcoder) are not projects.
+        if (s.cwd && pathExists(s.cwd) && !isEzcoderInternal(s.cwd, paths.home)) {
           out.push({ rawPath: s.cwd, name: null, source: "ezcoder-sessions" });
         }
       }
@@ -72,4 +73,10 @@ export function ezcoderDiscovery(paths: SourcePaths): DiscoveryAdapter {
       return ok(out, issues);
     },
   };
+}
+
+/** A folder EZ Coder keeps for itself (Play channels, worktrees): under `~/.ezcoder`. */
+export function isEzcoderInternal(cwd: string, home: string): boolean {
+  const rel = path.relative(path.join(home, ".ezcoder"), path.resolve(cwd));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
