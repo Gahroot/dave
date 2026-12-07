@@ -9,6 +9,8 @@ authorized. EZ Coder Play coordinates how it happens.** DAVE never calls Pew or 
 `GET /api/intel/proposals/:objectiveId` → one proposal (404 when unknown). Read-only, behind the same loopback
 origin/CSRF guard as every `/api/intel` route (`src/intel/proposals.ts`, `src/server/proposal-routes.ts`).
 
+- Target `path` is the shared project key: the absolute realpath as the file system spells it
+  (`fs.realpathSync.native`). DAVE's internal `canonical_path` is lower-cased on macOS and is not used on the wire.
 - `proposalId` is DAVE's 16-hex objective id. `revision` is the first 16 hex of sha256 over the canonical JSON of
   `{title, outcome, definitionOfDone, acceptanceCriteria, targets, constraints, humanOnly, context}`; any change is a
   new revision. `idempotencyKey = "dave:<proposalId>:<revision>"`.
@@ -63,8 +65,37 @@ phone. The phone gateway refuses any non-GET to `/api/agents`. At startup, runs 
 `waiting` or `checking` become `stopped` with a retirement reason and one event, and execution settings are switched
 off; repeating it changes nothing (no schema change). Workspaces on disk are left untouched.
 
+## Cross-repo e2e fixture
+
+`scripts/e2e-fixture-server.ts` boots DAVE's real server (`buildServer`) for the DAVE → Pew → EZ Coder Play end-to-end
+check, isolated from the real DAVE:
+
+```sh
+DAVE_FIXTURE_ROOT=/tmp/e2e/dave \
+DAVE_FIXTURE_REPOS=/tmp/e2e/repos/storefront:/tmp/e2e/repos/billing \
+DAVE_FIXTURE_PORT=4391 \
+node --experimental-strip-types scripts/e2e-fixture-server.ts
+# → DAVE_FIXTURE_READY http://127.0.0.1:4391
+```
+
+- `DAVE_FIXTURE_ROOT`: created if missing; a non-empty folder must carry `.dave-e2e-fixture`. The script re-runs
+  itself with `HOME=<root>/home` and `PCC_HOME=<root>/app`, so no real DAVE state, Keychain item or discovery source
+  is touched. Re-running on the same root reuses its database (seeding is idempotent).
+- `DAVE_FIXTURE_REPOS`: exactly two existing git repositories joined by `:`; folder names of at least 4 characters.
+  They are linked through `<home>/.ezcoder/boss/links.json`, the only discovery source in the fixture home.
+- `DAVE_FIXTURE_PORT`: loopback port; `0`/unset picks a free one; 4317 and 4318 are refused.
+  `DAVE_FIXTURE_WATCH=1` also starts the work watcher (60 s), so Play evidence under
+  `<home>/.ezcoder/play/evidence/` is picked up; point EZ Coder Play's HOME at the same `<root>/home` for that.
+- Fakes: Fathom has no key (nothing syncs; its fetch would return an empty account), the meeting model returns an
+  empty analysis, OpenAI/voice fetches throw. The synthetic meeting's items are stored as analysis would store them
+  (the extraction model is not run): a firm commitment naming both repos, a tentative idea and a human-only step
+  (schedule a client walkthrough). The script accepts the "Confirm commitment" decisions like the owner would.
+- Result: `GET /api/intel/proposals` has exactly one executable proposal (primary = first repo, related = second) and
+  non-executable `tentative` and `human_only` ones. Use the printed origin as the `Origin` header and get CSRF from
+  `GET /api/security/csrf` for any confirm-gated POST, exactly like Pew. Stop with SIGINT/SIGTERM.
+
 ## Tests
 
 `test/proposals.test.ts`, `test/play-evidence.test.ts`, `test/agent-retirement.test.ts`,
-`test/no-execution-through-play.test.ts` (src never references the Play HTTP API, its token, `service.json`,
+`test/e2e-fixture-server.test.ts`, `test/no-execution-through-play.test.ts` (src never references the Play HTTP API, its token, `service.json`,
 `operators.json` or the engine lock) and `test/no-execution-through-pew.test.ts`.

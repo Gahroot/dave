@@ -11,6 +11,7 @@
  * labels and ids only, never quote text. Transcripts are never read here.
  */
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import type { Db } from "../db/index.ts";
 import { meetingStore } from "../meetings/store.ts";
@@ -106,6 +107,14 @@ export function proposalRevision(p: Pick<ObjectiveProposal, "title" | "outcome" 
 }
 
 type Project = { id: string; name: string; path: string; hidden: boolean; exists: boolean };
+
+/**
+ * The shared project key (contract §0): the absolute realpath as the file system spells it. DAVE's own
+ * `canonical_path` is lower-cased on case-insensitive systems, so it is re-resolved here; a missing path keeps it.
+ */
+export function projectKey(p: string): string {
+  try { return fs.realpathSync.native(p); } catch { return p; }
+}
 export type ProposalSource = Pick<IntelService, "objectives" | "portfolioProjects" | "projectIntel" | "store">;
 
 const constraints = (): ProposalConstraints => ({ noDeploy: true, noMerge: true, noPush: true, noDependencyChanges: true, noExternalComms: true, noCredentialChanges: true, extra: [...CONSTRAINT_EXTRA] });
@@ -209,7 +218,7 @@ export function createProposalService(opts: { db: Db; intel: ProposalSource; now
   }
 
   function list(): ObjectiveProposal[] {
-    const all = opts.intel.portfolioProjects();
+    const all = opts.intel.portfolioProjects().map((p) => ({ ...p, path: projectKey(p.path) }));
     const projects = new Map(all.map((p) => [p.id, p]));
     const items = meetingItems();
     const byMeetingId = new Map(items.map((m) => [m.id, m]));
