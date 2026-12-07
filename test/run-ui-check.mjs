@@ -7,10 +7,9 @@ const targets = {
   workspace: ['test/ui-fixture.ts', 'test/ui-walkthrough.mjs', 4318],
   delivery: ['test/delivery-ui-fixture.ts', 'test/delivery-ui-walkthrough.mjs', 4320],
   coordination: ['test/delivery-ui-fixture.ts', 'test/coordination-ui-walkthrough.mjs', 4320],
-  agent: ['test/agent-ui-fixture.ts', 'test/agent-ui-walkthrough.mjs', 4323],
 };
 const target = Object.hasOwn(targets, process.argv[2]) && targets[process.argv[2]];
-if (!target) throw Error('Choose workspace, delivery, coordination or agent');
+if (!target) throw Error('Choose workspace, delivery or coordination');
 const [fixture, walkthrough, port] = target;
 const server = spawn(process.execPath, ['--experimental-strip-types', fixture], { stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
 let check;
@@ -38,10 +37,7 @@ try {
   await response.body?.cancel();
   check = spawn(process.execPath, [walkthrough], {
     stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
-    env: { ...process.env, ...(process.argv[2] === 'agent' ? { AGENT_UI_FIXTURE_PID: String(server.pid) } : {}) },
-  });
-  server.on('message', message => {
-    if (message === 'agent-fixture-restarted' && check.connected) check.send(message);
+    env: process.env,
   });
   const [code] = await once(check, 'exit');
   process.exitCode = code ?? 1;

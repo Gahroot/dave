@@ -1,9 +1,9 @@
 /**
- * Pure Agent desk logic shared by the phone screens. Mirrors the web's
- * AgentPlatform / AgentAssignment / AgentRunWorkspace rules exactly.
+ * Pure logic for the retired Agent desk's read-only history screens. Mirrors the web's
+ * AgentPlatform / AgentRunWorkspace rules.
  * No React Native imports: tested from the root suite.
  */
-import { ACTIVE, ATTENTION, parseChecks, type AgentRun, type AgentSettings, type CheckCommand, type RunEvent } from "../../../../src/agents/types.ts";
+import { ACTIVE, ATTENTION, type AgentRun, type AgentSettings, type CheckCommand, type RunEvent } from "../../../../src/agents/types.ts";
 import type { RunFilter } from "../../../../src/ui/navigation.ts";
 
 export type { RunFilter };
@@ -49,32 +49,6 @@ export function runFilter(value: string | string[] | undefined): RunFilter {
   return FILTERS.some(([f]) => f === one) ? one as RunFilter : "all";
 }
 
-// ── Assignment ─────────────────────────────────────────────────────────────
-
-export const STAGES = ["Assignment", "Checks and dependencies", "Review and start"] as const;
-
-export function criterionList(criteria: string): string[] {
-  return criteria.split("\n").filter((value) => value.trim());
-}
-
-export function assignmentValid(input: { ready: boolean; project: string; title: string; prompt: string; criteria: string }): boolean {
-  const list = criterionList(input.criteria);
-  return input.ready && !!input.project && !!input.title.trim() && !!input.prompt.trim() && list.length > 0 && list.length <= 12 && list.every((value) => value.length <= 2000);
-}
-
-export function checksError(checks: readonly CheckCommand[]): string {
-  try { parseChecks(checks); return ""; } catch (error) { return error instanceof Error ? error.message : "Check the command fields"; }
-}
-
-/** How the web shows an approved check: executable, then each argument as a JSON string. */
-export function commandLine(check: CheckCommand): string {
-  return [check.command, ...check.args.map((arg) => JSON.stringify(arg))].join(" ");
-}
-
-export function dependencyCandidates(runs: readonly AgentRun[]): AgentRun[] {
-  return runs.filter((r) => r.status !== "accepted" && r.status !== "stopped").slice(0, 30);
-}
-
 // ── Run workspace ──────────────────────────────────────────────────────────
 
 /** Append new events after the cursor, keeping the latest 500 like the web. */
@@ -98,16 +72,8 @@ export function pendingChecks(run: AgentRun): CheckCommand[] {
 }
 
 /** Web gate: evidence, a message, every criterion confirmed, and all checks passing (or manual acknowledgement when none). */
-export function acceptBlocked(run: AgentRun, input: { busy: boolean; message: string; confirmed: number; manual: boolean }): boolean {
-  const packet = run.packet;
-  if (input.busy || !input.message.trim() || !packet || input.confirmed !== run.criteria.length) return true;
-  return run.checks.length ? packet.checks.length !== run.checks.length || packet.checks.some((check) => check.exitCode !== 0) : !input.manual;
-}
 
-export const canAct = (run: AgentRun): boolean => ["review", "failed", "stopped", "interrupted"].includes(run.status);
-export const stoppable = (run: AgentRun): boolean => ACTIVE.includes(run.status) || run.status === "queued";
 /** Actions after which the web clears the message draft. */
-export const clearsDraft = (action: string): boolean => ["reply", "retry", "accept", "dismiss"].includes(action);
 
 export type ReviewMark = "not-run" | "passed" | "failed";
 export function reviewMark(run: AgentRun): ReviewMark {
@@ -122,12 +88,9 @@ export function ladderState(run: AgentRun): LadderKey {
   const results = run.packet?.checks ?? [];
   const reported = !!run.packet || ["review", "checking", "accepted"].includes(run.status);
   return {
-    reported: reported ? "done" : stoppable(run) ? "working" : "unfinished",
+    reported: reported ? "done" : ACTIVE.includes(run.status) || run.status === "queued" ? "working" : "unfinished",
     checks: !configured ? "none" : results.some((c) => c.exitCode !== 0) ? "failed" : results.length === configured ? "passed" : "not-run",
     accepted: run.status === "accepted",
     reviewing: run.status === "review",
   };
 }
-
-export type SettingsDraft = Record<"maxConcurrent" | "maxPerProject" | "reviewLimit" | "timeoutMinutes", string>;
-export const LIMITS = [["maxConcurrent", "Active runs across all projects", 6], ["maxPerProject", "Active runs per project", 3], ["reviewLimit", "Pause new starts at this review backlog", 12], ["timeoutMinutes", "Maximum minutes per agent turn", 120]] as const;

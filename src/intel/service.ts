@@ -701,6 +701,16 @@ export function intelService(db: Db, options: IntelServiceOptions) {
     const all = [...queue, ...[...byProject.values()].flatMap((r) => r.others)];
     return all.find((o) => o.id === objectiveId)?.brief ?? null;
   }
+  /** Every ranked objective (top picks and supporting work), each once. Reads only. */
+  function objectives(): Objective[] {
+    const { queue, byProject } = compute();
+    const seen = new Set<string>();
+    return [...queue, ...[...byProject.values()].flatMap((r) => [...(r.objective ? [r.objective] : []), ...r.others])].filter((o) => !seen.has(o.id) && !!seen.add(o.id));
+  }
+  /** Projects from the latest scan, with their canonical path (the shared project key). */
+  function portfolioProjects(): { id: string; name: string; path: string; hidden: boolean; exists: boolean }[] {
+    return allProjects().map((p) => ({ id: p.id, name: p.name, path: p.canonicalPath, hidden: p.override.hidden, exists: p.exists }));
+  }
   function objectiveExists(objectiveId: string): boolean {
     const { queue, byProject } = compute();
     return [...queue, ...[...byProject.values()].flatMap((r) => r.others)].some((o) => o.id === objectiveId);
@@ -715,7 +725,7 @@ export function intelService(db: Db, options: IntelServiceOptions) {
   function close(): void { if (timer) { clearInterval(timer); timer = null; } }
 
   return {
-    store, reconcile, reconcileSync, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectiveExists, knownProject, startScheduler, close, sourceHealth, gather,
+    store, reconcile, reconcileSync, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectives, portfolioProjects, objectiveExists, knownProject, startScheduler, close, sourceHealth, gather,
     deliveryInput, setSchedule, setStep, markDemo, markSent, verifyItem, reopenItem, addFinishLineItems,
     ...directionApi,
   };

@@ -10,6 +10,7 @@
  *  GET  /events?since&projectId&limit   -> {events: WorkEvent[]}
  *  GET  /progress?since&limit           -> {reports: ProgressReport[]}
  *  GET  /settings                       -> WorkSettingsView
+ *  GET  /play                           -> {objectives: PlayEvidence[]}  (EZ Coder Play's evidence files, read-only)
  *  POST /settings {github: boolean}     -> WorkSettingsView
  *  POST /poll {}                        -> WorkPollResult
  */

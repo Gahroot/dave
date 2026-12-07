@@ -1,41 +1,33 @@
-/** Agent desk: summary, runs list with filters (web AgentPlatform, runs view). */
+/** The retired Agent desk's history: runs list with filters, read-only (web Work page). */
 import { useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Plus, RefreshCw, Settings } from "lucide-react-native";
+import { RefreshCw } from "lucide-react-native";
 import type { AgentOverview } from "../../../../src/agents/types.ts";
 import { RUN_STATUS } from "../../../../src/ui/status.ts";
 import { relative } from "../../../../src/ui/format.ts";
 import { useResource } from "../../lib/useResource";
-import { Banner, Button, Caption, Divider, EmptyState, Inline, LoadingState, Panel, Row, Screen, Segmented, Stack, Toggle } from "../../ui/primitives";
+import { Banner, Button, Caption, Divider, EmptyState, Inline, LoadingState, Muted, Panel, Row, Screen, Segmented, Stack } from "../../ui/primitives";
 import { StatusMark } from "../../ui/status";
 import { space } from "../../ui/theme";
-import { EXECUTION } from "./components";
-import { FILTERS, countRuns, executionState, inFilter, runFilter, runReason, type RunFilter } from "./model";
+import { FILTERS, countRuns, inFilter, runFilter, runReason, type RunFilter } from "./model";
 
 export function AgentDesk() {
   const params = useLocalSearchParams<{ filter?: string }>();
   const router = useRouter();
   const [filter, setFilter] = useState<RunFilter>(runFilter(params.filter));
-  const [live, setLive] = useState(true);
-  const { data, error, loading, refreshing, reload } = useResource<AgentOverview>("/api/agents", { pollMs: live ? 2500 : undefined });
+  const { data, error, loading, refreshing, reload } = useResource<AgentOverview>("/api/agents", {});
   const runs = data?.runs.filter((run) => inFilter(run, filter)) ?? [];
   const count = (f: RunFilter) => data ? countRuns(data.runs, f) : 0;
-  const attention = count("attention"), active = count("active"), queued = count("queued");
-  const execution = data ? EXECUTION[executionState(data.settings)] : null;
+  const attention = count("attention");
 
   return <Screen refreshing={refreshing} onRefresh={() => void reload()}>
-    <Panel title="Agent desk" note={data ? `Runner: ${data.runner}` : undefined}>
-      <Button variant="primary" icon={Plus} title="New assignment" onPress={() => router.push("/agents/new")} />
-      <Button variant="subtle" icon={Settings} title="Execution settings" onPress={() => router.push("/agents/settings")} />
+    <Panel title="Agent desk history" note="Retired, read-only">
+      <Muted>DAVE no longer runs agents. Work is proposed by DAVE, authorized by you in Pew and carried out by EZ Coder Play.</Muted>
       {data && <Stack gap={space.xs}>
-        <StatusMark spec={attention ? RUN_STATUS.review : { ...RUN_STATUS.review, tone: "gray" }} strong>{`${attention} need attention`}</StatusMark>
-        <StatusMark spec={active ? RUN_STATUS.running : { ...RUN_STATUS.running, tone: "gray", spin: false }}>{`${active} active`}</StatusMark>
-        <StatusMark spec={RUN_STATUS.queued}>{`${queued} queued`}</StatusMark>
-        {execution && <Row title={execution.label} spec={execution} onPress={() => router.push("/agents/settings")} accessibilityHint="Opens execution settings" />}
+        <StatusMark spec={attention ? RUN_STATUS.review : { ...RUN_STATUS.review, tone: "gray" }}>{`${attention} left unreviewed`}</StatusMark>
       </Stack>}
       <Divider />
-      <Toggle label="Live updates" value={live} onValueChange={setLive} />
-      <Inline><Button compact variant="subtle" icon={RefreshCw} title="Refresh runs" onPress={() => void reload()} /></Inline>
+      <Inline><Button compact variant="subtle" icon={RefreshCw} title="Refresh" onPress={() => void reload()} /></Inline>
     </Panel>
     {error && <Banner tone="red" title="Connection unavailable" message={`${error} Last loaded state may be out of date.`} />}
     {loading && !data && !error && <LoadingState label="Loading runs…" />}
@@ -58,7 +50,7 @@ export function AgentDesk() {
         </Stack>;
       })}
       {!runs.length && <Stack style={{ paddingHorizontal: space.lg }}>
-        <EmptyState title={data.runs.length ? "No runs match this filter" : "No agent runs yet"} message="Start with one bounded assignment. Execution requires explicit authorization." />
+        <EmptyState title={data.runs.length ? "No runs match this filter" : "No agent runs recorded"} message="The Agent desk was retired before it ran anything here." />
       </Stack>}
       {data.runs.length === 200 && <Stack style={{ padding: space.lg }}><Caption>Showing the latest 200 loaded runs, with unresolved work first.</Caption></Stack>}
     </Panel>}

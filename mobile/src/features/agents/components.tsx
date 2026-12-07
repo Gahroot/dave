@@ -1,19 +1,14 @@
-/** Agent desk building blocks: checkbox, execution specs, trust ladder, draft guard. */
+/** Shared building blocks: checkbox, trust ladder, draft guard (also used outside the retired Agent desk). */
 import { Pressable, StyleSheet, Text } from "react-native";
 import { usePreventRemove } from "expo-router";
-import { Bot, CircleDashed, GitMerge, Lock, LockOpen, Square, SquareCheck, UserCheck } from "lucide-react-native";
+import { Bot, CircleDashed, GitMerge, Square, SquareCheck, UserCheck } from "lucide-react-native";
 import type { AgentRun } from "../../../../src/agents/types.ts";
 import { CHECK_RESULT, type StatusSpec } from "../../../../src/ui/status.ts";
 import { confirm } from "../../ui/primitives";
 import type { LadderStep } from "../../ui/status";
 import { colors, space, text, touch } from "../../ui/theme";
-import { ladderState, type ExecutionState } from "./model";
+import { ladderState } from "./model";
 
-export const EXECUTION: Readonly<Record<ExecutionState, StatusSpec>> = {
-  enabled: { tone: "green", icon: LockOpen, label: "Execution enabled" },
-  paused: { tone: "amber", icon: Lock, label: "Execution paused" },
-  disabled: { tone: "gray", icon: Lock, label: "Execution disabled" },
-};
 
 export function Checkbox({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
   const Icon = checked ? SquareCheck : Square;

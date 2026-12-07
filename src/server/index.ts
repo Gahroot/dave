@@ -10,8 +10,9 @@ import { registerRoutes } from "./routes.ts";
 import { providerService, type ProviderService } from "../providers/index.ts";
 import { registerProviderRoutes } from "./provider-routes.ts";
 import { registerDeliveryRoutes } from "./delivery-routes.ts";
-import { registerAgentRoutes } from "./agent-routes.ts";
-import type { AgentOptions } from "../agents/service.ts";
+import { registerAgentHistoryRoutes } from "./agent-routes.ts";
+import { registerProposalRoutes } from "./proposal-routes.ts";
+import { createProposalService } from "../intel/proposals.ts";
 import { createMeetingService, type MeetingServiceOptions } from "../meetings/service.ts";
 import { projectCatalog } from "../meetings/extract.ts";
 import { applyInboxAction, applyMeetingAttention } from "../meetings/attention.ts";
@@ -43,7 +44,7 @@ import { registerNextRoutes } from "./next-routes.ts";
 
 const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 
-export async function buildServer(paths = sourcePaths(), options: { browserOrigins?: string[]; providers?: ProviderService; agentOptions?: AgentOptions; meetings?: MeetingServiceOptions; startMeetingScheduler?: boolean; startIntelScheduler?: boolean;
+export async function buildServer(paths = sourcePaths(), options: { browserOrigins?: string[]; providers?: ProviderService; meetings?: MeetingServiceOptions; startMeetingScheduler?: boolean; startIntelScheduler?: boolean;
   /** Real server entry only: poll EZ Coder runs, local git and (opt-in) GitHub every minute. Tests never start it. */
   startWorkWatcher?: boolean;
   ask?: AskServiceOptions; voice?: { fetch?: typeof fetch; now?: () => Date }; documents?: { extractor?: TextExtractor }; mobile?: MobileServiceOptions; startMobileGateway?: boolean } = {}) {
@@ -57,7 +58,8 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   app.addHook("onClose", async () => { providers.close(); });
   registerProviderRoutes(app, providers);
   registerDeliveryRoutes(app, db, providers.inference);
-  try { registerAgentRoutes(app, db, paths.appHome, options.agentOptions); }
+  // The retired Agent desk: read-only history; leftover queued/active runs are closed once at startup.
+  try { registerAgentHistoryRoutes(app, db); }
   catch(e) { await app.close(); throw e; }
   const repo = makeRepo(db);
   // Recommendation ledger: logs every pick DAVE makes and how it was resolved. Writes only its own tables.
@@ -131,9 +133,12 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   app.addHook("onClose", async () => { ask.close(); });
   registerAskRoutes(app, ask);
   registerIntelRoutes(app, intel);
+  // Objective proposals for Pew's authorization step (GET only; DAVE never submits or starts work).
+  const proposals = createProposalService({ db, intel });
+  registerProposalRoutes(app, proposals);
   // Completion loop: notices finished work, reconciles that project and reports what moved. Read-only on sources.
   const work = createWorkService({
-    db, paths, intel,
+    db, paths, intel, resolveObjective: (id) => proposals.resolve(id),
     projects: () => {
       const latest = repo.latest();
       return latest ? latest.active.filter((p) => p.exists && !p.override.hidden)

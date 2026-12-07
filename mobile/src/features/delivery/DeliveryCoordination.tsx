@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "expo-router";
-import { Bot, Check, CircleCheck, CircleDashed, ClockAlert, Gavel, Hand, Info, Pause, Plus, RotateCcw, Scissors, Send, Split, Undo2, UserCheck } from "lucide-react-native";
+import { Check, CircleCheck, CircleDashed, ClockAlert, Gavel, Hand, Info, Pause, Plus, RotateCcw, Scissors, Send, Split, Undo2, UserCheck } from "lucide-react-native";
 import type { PortfolioProject } from "../../../../src/shared/types.ts";
 import type { DeliveryState } from "../../../../src/model/delivery-schema.ts";
 import type { CoordinationState, FinishContractDraft } from "../../../../src/model/delivery-coordination.ts";
@@ -21,7 +21,7 @@ import { StatusMark, type StatusSpec } from "../../ui/status";
 import { useDeliveryApi } from "./api";
 import { EngagementButton } from "./EngagementButton";
 import { ReviewEvidence } from "./ReviewEvidence";
-import { MilestoneSequence, ResultRow, WorkMethod, useDraftGuard, type Method } from "./StagePanels";
+import { MilestoneSequence, ResultRow, useDraftGuard } from "./StagePanels";
 import { destinationFrom, destinationOptions, destinationValue, prettyJson, randomKey, truncate, UNMAPPED } from "./model";
 
 export type Snapshot = { state: DeliveryState; coordination: CoordinationState };
@@ -39,7 +39,6 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
   const router = useRouter();
   const [contract, setContract] = useState<FinishContractDraft>(() => coordination.contract ?? { outcome: state.goal?.goal ?? "", exclusions: [], criteria: [{ text: "", milestones: [2] }, { text: "", milestones: [2] }], prerequisites: [] });
   const [contractSaved, setContractSaved] = useState(() => JSON.stringify(contract));
-  const [method, setMethod] = useState<Method>("connected");
   const [scopeOpen, setScopeOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [planText, setPlanText] = useState("");
@@ -156,13 +155,8 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
         <Button title="Get the prompt" icon={Send} variant="primary" loading={busy} disabled={locked} onPress={() => void run("handoff", { milestoneId: item.milestone.id }, "Ready. Copy the prompt and send it off.")} />
       </>}
 
-      {coordination.contract && item?.handoff && !copyError && step.kind !== "review" && <WorkMethod method={method} onChange={setMethod}
-        connected={<Stack gap={8}>
-          <Button title="Run this assignment in DAVE" icon={Bot} variant="primary"
-            onPress={() => { const handoff = item.handoff; if (handoff) router.push(`/agents/new?project=${encodeURIComponent(project.id)}&handoff=${encodeURIComponent(handoff.id)}`); }} />
-          <Muted>Start explicitly in Agent desk. Returned evidence still requires milestone review here.</Muted>
-        </Stack>}
-        manual={<Stack gap={10}>
+      {coordination.contract && item?.handoff && !copyError && step.kind !== "review" && <Panel title="Manual handoff">
+        {<Stack gap={10}>
           <Small strong>Prompt to send</Small>
           <Code>{assignment}</Code>
           <Inline><CopyButton text={assignment} label="Copy prompt" /><CopyButton text={reviewAssignment} label="Copy a second-opinion prompt" /></Inline>
@@ -176,7 +170,8 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
             <CopyButton text={JSON.stringify(resultTemplate(project.id, item.handoff), null, 2)} label="Copy required reply" />
           </Disclosure>
           {retry.current && <Button title="Start this save over" disabled={locked} onPress={() => { retry.current = null; setNotice("Cleared. Check the latest saved state before saving again."); }} />}
-        </Stack>} />}
+        </Stack>}
+      </Panel>}
 
       {coordination.contract && progress.readyForReview && <Disclosure title="Write up what you delivered" defaultOpen>
         <Muted>Built from what you already accepted. Nothing is re-run and nothing is sent anywhere — read it before you pass it on.</Muted>

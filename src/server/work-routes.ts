@@ -29,6 +29,8 @@ export function registerWorkRoutes(app: FastifyInstance, work: WorkService): voi
   app.get("/api/intel/work/events", async (req) => ({ events: work.events(parseQuery(req.query)) }));
   app.get("/api/intel/work/progress", async (req) => ({ reports: work.progress(parseQuery(req.query)) }));
   app.get("/api/intel/work/settings", async () => work.settings());
+  /** EZ Coder Play work as Play exported it (read-only files; DAVE never calls the Play service). */
+  app.get("/api/intel/work/play", async () => ({ objectives: await work.playWork() }));
   app.post("/api/intel/work/settings", async (req) => {
     strictObject(req.body, ["github"]);
     if (typeof req.body.github !== "boolean") throw bad();

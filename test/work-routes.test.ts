@@ -19,6 +19,7 @@ function fake() {
     settings: view,
     setSettings: ({ github: g }) => { github = g; return view(); },
     onProgress: () => () => undefined,
+    playWork: async () => [],
     start: () => undefined,
     close: () => undefined,
   };

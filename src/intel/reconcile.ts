@@ -328,9 +328,12 @@ export function reconcileProject(store: IntelStore, input: ReconcileInput, now: 
       ];
       if (!evidence.length) return;
       for (const item of store.items(input.projectId)) {
-        if ((item.kind !== "requirement" && item.kind !== "milestone") || item.status === "dropped" || item.status === "obsolete") continue;
+        // A promise moves only on work explicitly linked to it (a DAVE-Objective / DAVE-Items marker or EZ Coder Play
+        // evidence for its objective), never on a title match.
+        const explicitOnly = item.kind === "commitment" && item.owner !== "client";
+        if ((item.kind !== "requirement" && item.kind !== "milestone" && !explicitOnly) || item.status === "dropped" || item.status === "obsolete" || (explicitOnly && item.status === "done")) continue;
         if (!["not_implemented", "unknown", "unverified"].includes(item.evidenceState)) continue;
-        const hit = evidence.find((e) => e.itemIds.includes(item.id)) ?? evidence.find((e) => titleMatches(item.title, e.text));
+        const hit = evidence.find((e) => e.itemIds.includes(item.id)) ?? (explicitOnly ? undefined : evidence.find((e) => titleMatches(item.title, e.text)));
         if (!hit) continue;
         const prov: Provenance = { sourceKind: hit.kind, sourceId: hit.id, label: hit.label, quote: null, observedAt: hit.at, confidence: "medium", link: null };
         if (item.locked) {

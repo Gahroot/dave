@@ -8,6 +8,7 @@ import { scanEzcoderRuns } from "./ezcoder-runs.ts";
 import { scanGit, type RunGitFn } from "./git-events.ts";
 import { defaultRunGh, scanGithub, type RunGhFn } from "./github.ts";
 import { linkEvent } from "./link.ts";
+import { evidenceSummary, readPlayEvidence, suggestPromisesFromPlay, workOutcomeOf, type PlayEvidence, type PlayEvidenceFile } from "./play-evidence.ts";
 import {
   getCursor, hasEvent, insertEvent, readEvents, readHealth, readProgress, readSettings, readWorkEvidence, setCursor, writeHealth, writeProgress, writeSettings,
   type WorkQuery,
@@ -29,6 +30,11 @@ export type WorkServiceOptions = {
   runGitFn?: RunGitFn;
   /** Test override for the EZ Coder sessions folder. */
   ezcoderSessionsDir?: string;
+  /**
+   * The project and target items behind a DAVE objective id (Play evidence carries `source.proposalId`). Without it,
+   * Play evidence links through the recommendation log and the objectives DAVE currently shows.
+   */
+  resolveObjective?: (objectiveId: string) => { projectId: string; itemIds: string[] } | null;
 };
 
 export type WorkService = {
@@ -39,12 +45,15 @@ export type WorkService = {
   settings(): WorkSettingsView;
   setSettings(input: { github: boolean }): WorkSettingsView;
   onProgress(listener: (r: ProgressReport) => void): () => void;
+  /** EZ Coder Play's exported evidence, read-only, newest first. */
+  playWork(): Promise<PlayEvidence[]>;
   start(): void;
   close(): void;
 };
 
 /**
- * The completion loop: watches EZ Coder runs, local commits and (opt-in) merged PRs, links each to the plan, lets
+ * The completion loop: watches EZ Coder runs, EZ Coder Play's coder sessions and evidence export, local commits and
+ * (opt-in) merged PRs, links each to the plan, lets
  * intel reconcile, and writes a progress report per event. It only reads and records; it never starts work.
  */
 export function createWorkService(opts: WorkServiceOptions): WorkService {
@@ -81,6 +90,30 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       if (signal?.aborted) throw e;
       health({ source: "ezcoder", state: "degraded", lastRunAt: at, detail: "Could not read EZ Coder sessions" });
     }
+    // EZ Coder Play: coder sessions (same transcript format, markers in the prompt) and the evidence export.
+    const playEvidence = new Map<string, PlayEvidence>();
+    try {
+      for (const r of await scanEzcoderRuns(db, { ...paths, ezcoder: { ...paths.ezcoder, sessions: paths.ezcoder.playSessions } }, at, signal, "play-sessions")) {
+        const p = await projectForCwd(r.cwd, projects, paths.home);
+        if (!p) continue;
+        out.push({ projectId: p.id, source: "ezcoder", ref: `play-session:${r.sessionId}:${r.generation}`, kind: "run_finished", outcome: r.outcome, title: r.title, summary: r.summary, at: r.at, marker: r.marker });
+      }
+      for (const f of await changedPlayEvidence()) {
+        const e = f.evidence;
+        const outcome = workOutcomeOf(e.state);
+        if (!outcome) continue;
+        const resolved = e.proposalId ? safeResolve(e.proposalId) : null;
+        const primary = (resolved && projects.find((p) => p.id === resolved.projectId)) ?? await firstJobProject(e, projects);
+        if (!primary) continue;
+        const ref = `play:${e.objectiveId}:${e.state}`;
+        playEvidence.set(hash("work", "ezcoder", primary.id, ref), e);
+        out.push({ projectId: primary.id, source: "ezcoder", ref, kind: "run_finished", outcome, title: cleanTitle(e), summary: evidenceSummary(e), at: e.updatedAt,
+          marker: { objectiveId: e.proposalId, itemIds: resolved?.itemIds ?? [] } });
+      }
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+    pendingPlay = playEvidence;
     try {
       const g = await scanGit(db, projects, at, opts.runGitFn, signal);
       out.push(...g.events);
@@ -103,6 +136,22 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       }
     }
     return out;
+  }
+
+  let pendingPlay = new Map<string, PlayEvidence>();
+  const safeResolve = (id: string) => { try { return opts.resolveObjective?.(id) ?? null; } catch { return null; } };
+  const cleanTitle = (e: PlayEvidence): string => `EZ Coder Play objective ${e.state}: ${e.jobs.length} job(s)`;
+  async function firstJobProject(e: PlayEvidence, projects: WorkProject[]): Promise<WorkProject | null> {
+    for (const j of e.jobs) { const p = await projectForCwd(j.project, projects, paths.home); if (p) return p; }
+    return null;
+  }
+  /** Evidence files whose size or mtime changed since the last poll. */
+  async function changedPlayEvidence(): Promise<PlayEvidenceFile[]> {
+    const files = await readPlayEvidence(paths.ezcoder.playEvidence);
+    const changed = files.filter((f) => getCursor(db, "play-evidence", f.file) !== `${f.size}:${f.mtimeMs}`);
+    const at = now().toISOString();
+    for (const f of changed) setCursor(db, "play-evidence", f.file, `${f.size}:${f.mtimeMs}`, at);
+    return changed;
   }
 
   async function pollOnce(signal?: AbortSignal): Promise<WorkPollResult> {
@@ -134,6 +183,11 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       if (!stored.length) continue;
       try { await opts.intel.reconcile(projectId); } catch { /* reconcile failures leave the plan as it was */ }
       const after = items(projectId);
+      // Play reports the objective done: offer "Looks done?" for the promise behind it. Never closes it.
+      for (const ev of stored) {
+        const play = pendingPlay.get(ev.id);
+        if (play) { try { suggestPromisesFromPlay(db, play, after.filter((i) => ev.itemIds.includes(i.id)), at); } catch { /* a suggestion never breaks the loop */ } }
+      }
       let plan: { steps: Record<"production_ready" | "live" | "using" | "signed_off", boolean> } | null = null;
       let nextAfter: { id: string; title: string } | null = null;
       try { const pi = opts.intel.projectIntel(projectId); plan = pi.plan.progress; nextAfter = brief(pi.objective ?? undefined); } catch { plan = null; }
@@ -166,6 +220,7 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
     settings,
     setSettings: ({ github }) => { writeSettings(db, github, now().toISOString()); return settings(); },
     onProgress: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    playWork: async () => { try { return (await readPlayEvidence(paths.ezcoder.playEvidence)).map((f) => f.evidence); } catch { return []; } },
     start() {
       if (timer) return;
       controller = new AbortController();

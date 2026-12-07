@@ -44,12 +44,7 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
     else if (closed) actions.push(act("open", "Reopen", "default", <RotateCcw size={16} aria-hidden="true" />));
     else if (item.status === "open" && idea) actions.push(act("dropped", "Dismiss", "subtle", <CircleSlash size={16} aria-hidden="true" />));
     else if (item.status === "open") {
-      if (item.kind === "pain_point" && item.feature && item.projectId) {
-        actions.push(<Button key="draft" component="a" leftSection={<Bot size={16} aria-hidden="true" />} aria-describedby={textId}
-          href={routeLink("agents", { view: "new", project: item.projectId, meetingItem: item.id, return: returnTo })}>Draft agent assignment</Button>);
-      }
-      const primary = !(item.kind === "pain_point" && item.feature && item.projectId);
-      actions.push(act("done", item.kind === "commitment" ? "Mark done" : "Mark handled", primary ? "filled" : "default", <Check size={16} aria-hidden="true" />), act("dropped", item.kind === "commitment" ? "Drop" : "Dismiss", "subtle", <CircleSlash size={16} aria-hidden="true" />));
+      actions.push(act("done", item.kind === "commitment" ? "Mark done" : "Mark handled", "filled", <Check size={16} aria-hidden="true" />), act("dropped", item.kind === "commitment" ? "Drop" : "Dismiss", "subtle", <CircleSlash size={16} aria-hidden="true" />));
     }
   }
   if (onStrength && (item.status === "open" || closed)) {
@@ -82,7 +77,7 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
         </blockquote>
         {item.feature && <details className="quiet-details"><summary>Idea: {item.feature.title}</summary><Stack gap={4}><Text size="sm">{item.feature.outcome}</Text><ul className="meeting-checks">{item.feature.acceptance.map(check => <li key={check}><Text size="sm">{check}</Text></li>)}</ul></Stack></details>}
         {item.statusNote && (item.status === "looks_done" || item.status === "planned" || item.statusSource !== "model") && <Text size="sm" c="dimmed">{item.statusNote}</Text>}
-        {item.status === "planned" && item.agentRunId && <Group><Button component="a" variant="default" leftSection={<Bot size={16} aria-hidden="true" />} href={routeLink("agents", { return: returnTo }, item.agentRunId)}>View agent run</Button></Group>}
+        {item.status === "planned" && item.agentRunId && <Group><Button component="a" variant="default" leftSection={<Bot size={16} aria-hidden="true" />} href={routeLink("agents", { return: returnTo }, item.agentRunId)}>View agent run history</Button></Group>}
         {actions.length > 0 && <Group gap="xs">{actions}</Group>}
       </Stack>
     </div>

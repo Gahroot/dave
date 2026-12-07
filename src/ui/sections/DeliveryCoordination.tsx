@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Group, NativeSelect, Stack, Text, Textarea, TextInput, Title } from "@mantine/core";
-import { Bot, Check, CircleCheck, CircleDashed, ClockAlert, Gavel, Hand, Info, Pause, Plus, RotateCcw, Scissors, Send, Split, Undo2, UserCheck } from "lucide-react";
+import { Check, CircleCheck, CircleDashed, ClockAlert, Gavel, Hand, Info, Pause, Plus, RotateCcw, Scissors, Send, Split, Undo2, UserCheck } from "lucide-react";
 import { StatusIcon, StatusMark } from "../components/Status.tsx";
 import { NEXT_STEP, MILESTONE_STATUS } from "../status.ts";
 import { relative } from "../format.ts";
@@ -14,7 +14,7 @@ import { coordinationAssignment, planningAssignment, resultTemplate } from "../c
 import { deliveryApi } from "../delivery-api.ts";
 import { CopyText } from "../components/CopyText.tsx";
 import { EngagementButton } from "./DeliveryQueue.tsx";
-import { WorkMethod, MilestoneSequence, StagePanel } from "./delivery/StagePanels.tsx";
+import { MilestoneSequence, StagePanel } from "./delivery/StagePanels.tsx";
 import { useDraftGuard } from "../hooks/useDraftGuard.ts";
 import { parseRoute } from "../navigation.ts";
 import { NextActionRow } from "../components/WorkspacePrimitives.tsx";
@@ -28,7 +28,6 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
 }) {
   const [contract, setContract] = useState<FinishContractDraft>(() => coordination.contract ?? { outcome: state.goal?.goal ?? "", exclusions: [], criteria: [{ text: "", milestones: [2] }, { text: "", milestones: [2] }], prerequisites: [] });
   const [contractSaved, setContractSaved] = useState(() => JSON.stringify(contract));
-  const [method, setMethod] = useState<"connected" | "manual">("connected");
   const [scopeOpen, setScopeOpen] = useState(false), [planOpen, setPlanOpen] = useState(false);
   const [planText, setPlanText] = useState("");
   const [resultText, setResultText] = useState("");
@@ -120,10 +119,7 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
     </Alert>}
     {coordination.contract && <>
       {step.kind === "send" && item && <><Text size="sm" c="dimmed">Send this to your coding tool, then paste back what it says.</Text><Button leftSection={<Send size={16} aria-hidden="true" />} disabled={locked} onClick={() => void run("handoff", { milestoneId: item.milestone.id }, "Ready. Copy the prompt and send it off.")}>Get the prompt</Button></>}
-      {item?.handoff && !copyError && step.kind !== "review" && <WorkMethod method={method} onChange={setMethod} connected={<Stack gap="sm">
-        <Button component="a" leftSection={<Bot size={16} aria-hidden="true" />} href={`#agents?project=${encodeURIComponent(project.id)}&handoff=${encodeURIComponent(item.handoff.id)}`}>Run this assignment in DAVE</Button>
-        <Text size="sm" c="dimmed">Start explicitly in Agent desk. Returned evidence still requires milestone review here.</Text>
-        </Stack>} manual={<StagePanel title="Manual handoff">
+      {item?.handoff && !copyError && step.kind !== "review" && <StagePanel title="Manual handoff">
         <Textarea label="Prompt to send" readOnly value={assignment} autosize minRows={6} maxRows={16} />
         <Group><CopyText text={assignment} label="Copy prompt" /><CopyText text={reviewAssignment} label="Copy a second-opinion prompt" /></Group>
         <Textarea label="Paste result JSON" description="Nothing here is run. Ask your coding tool for the JSON block it was told to return." value={resultText} onChange={e => { setResultText(e.currentTarget.value); setImportReviewed(false); }} maxLength={64000} autosize minRows={4} maxRows={14} disabled={locked} />
@@ -132,7 +128,7 @@ export function DeliveryCoordination({ project, state, coordination, onSaved, to
         <Button leftSection={<Check size={16} aria-hidden="true" />} disabled={locked || !resultText.trim() || (!!resultPreview && !importReviewed)} onClick={() => void submit()}>Save it</Button>
         <details className="quiet-details"><summary>Exact format your coding tool must reply in</summary><Textarea label="Required reply" readOnly value={JSON.stringify(resultTemplate(project.id, item.handoff), null, 2)} autosize minRows={4} maxRows={12} /></details>
         {retry.current && <Button variant="default" disabled={locked} onClick={() => { retry.current = null; setNotice("Cleared. Check the latest saved state before saving again."); }}>Start this save over</Button>}
-      </StagePanel>} />}
+      </StagePanel>}
       {step.kind === "review" && item?.report && <StagePanel title="Review milestone evidence">
         <ReviewEvidence report={item.report.report} handoff={item.handoff} prerequisites={progress.unresolved.map(p => `${p.owner}: ${p.text}`)}>
         <Textarea maxRows={8} label="Acceptance evidence or reason" description="Saved with your decision." value={reason} onChange={e => setReason(e.currentTarget.value)} maxLength={2000} autosize disabled={locked} />

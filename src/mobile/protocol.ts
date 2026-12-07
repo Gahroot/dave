@@ -172,6 +172,13 @@ export function isAllowedRpcPath(path: string): boolean {
   return !/^\/api\/(mobile|security)(\/|$)/i.test(pathname);
 }
 
+/** `/api/agents…` (the retired Agent desk), as the server will route it. */
+export function isAgentDeskPath(path: string): boolean {
+  let pathname: string;
+  try { pathname = decodeURIComponent(path.split("?")[0] ?? ""); } catch { return true; }
+  return /^\/api\/agents(\/|$)/i.test(pathname);
+}
+
 function utf8Length(text: string): number {
   return utf8Encode(text).length;
 }
@@ -194,6 +201,8 @@ export function parseRpcRequest(value: unknown): RpcRequest | undefined {
   if (typeof r.path !== "string" || !isAllowedRpcPath(r.path)) return undefined;
   const method = r.method as RpcMethod;
   if (method === "GET" && r.body !== undefined) return undefined;
+  // The retired Agent desk is history: the phone may read it, never write to it.
+  if (method !== "GET" && isAgentDeskPath(r.path)) return undefined;
   if (r.body !== undefined && utf8Length(JSON.stringify(r.body)) > MAX_REQUEST_BODY_BYTES) return undefined;
   return r.body === undefined ? { ...base, t: "req", method, path: r.path } : { ...base, t: "req", method, path: r.path, body: r.body };
 }

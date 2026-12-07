@@ -122,12 +122,6 @@ export function registerMeetingRoutes(app: FastifyInstance, service: MeetingServ
   app.get<{ Params: Params }>("/api/meetings/items/:id/assignment", async (req, reply) =>
     handle(reply, () => service.assignment(req.params.id)));
 
-  app.post<{ Params: Params }>("/api/meetings/items/:id/link", async (req, reply) => {
-    strictObject(req.body, ["runId"]);
-    const { runId } = req.body;
-    return handle(reply, () => service.linkRun(req.params.id, runId));
-  });
-
   app.post<{ Params: Params }>("/api/meetings/items/:id/status", async (req, reply) => {
     strictObject(req.body, ["action"]);
     const { action } = req.body;

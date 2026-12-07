@@ -34,10 +34,8 @@ function Navigator() {
       <Stack.Screen name="focus/[project]" options={{ title: "Project focus" }} />
       <Stack.Screen name="project/[id]" options={{ title: "Project" }} />
       <Stack.Screen name="delivery/[project]" options={{ title: "Delivery" }} />
-      <Stack.Screen name="agents/index" options={{ title: "Agent desk" }} />
+      <Stack.Screen name="agents/index" options={{ title: "Agent desk history" }} />
       <Stack.Screen name="agents/[id]" options={{ title: "Run" }} />
-      <Stack.Screen name="agents/new" options={{ title: "New assignment" }} />
-      <Stack.Screen name="agents/settings" options={{ title: "Execution settings" }} />
       <Stack.Screen name="meetings/[rec]" options={{ title: "Meeting" }} />
       <Stack.Screen name="meetings/instructions" options={{ title: "Reading instructions" }} />
       <Stack.Screen name="connections" options={{ title: "Connections" }} />

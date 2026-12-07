@@ -20,7 +20,7 @@ type Destination = { title: string; subtitle: string; href: Href; icon: LucideIc
 const DESTINATIONS: readonly Destination[] = [
   { title: "Talk to DAVE", subtitle: "Ask about your work and act on it by voice", href: "/voice", icon: AudioLines },
   { title: "Clean up", subtitle: "Clear or close stale promises and drafted decisions in bulk", href: "/cleanup", icon: Eraser },
-  { title: "Agent desk", subtitle: "Runs, assignments and agent settings", href: "/agents", icon: Bot },
+  { title: "Agent desk history", subtitle: "Retired: past agent runs, read-only", href: "/agents", icon: Bot },
   { title: "Connections", subtitle: "Providers, keys and integrations", href: "/connections", icon: Plug },
   { title: "Diagnostics", subtitle: "Scan issues and source health", href: "/issues", icon: Activity },
   { title: "Phone connection", subtitle: "This phone's pairing with your Mac", href: "/settings", icon: Smartphone },

@@ -647,26 +647,10 @@ export function meetingStore(db: Db) {
      * Links an Agent desk run to a client idea, which becomes "planned". Idempotent
      * for the same run; refuses a run that is linked to another idea.
      */
-    linkAgentRun(itemId: string, runId: string, now: string): 'linked' | 'unchanged' | 'not_found' | 'not_idea' | 'busy' | 'run_taken' {
-      return tx(() => {
-        const item = db.prepare('SELECT kind, feature_json, status, agent_run_id FROM meeting_items WHERE id = ?').get(itemId) as Row | undefined;
-        if (!item) return 'not_found';
-        if (item.kind !== 'pain_point' || item.feature_json === null) return 'not_idea';
-        if (item.agent_run_id === runId && item.status === 'planned') return 'unchanged';
-        if (item.status !== 'open') return 'busy';
-        const run = db.prepare('SELECT title FROM agent_runs WHERE id = ?').get(runId) as Row | undefined;
-        if (!run) return 'not_found';
-        if (db.prepare('SELECT 1 FROM meeting_items WHERE agent_run_id = ? AND id != ?').get(runId, itemId)) return 'run_taken';
-        db.prepare(`UPDATE meeting_items SET status = 'planned', status_source = 'user', status_note = ?, agent_run_id = ?,
-            suggested_status = NULL, suggested_evidence_json = '[]', status_changed_at = ?, updated_at = ? WHERE id = ?`)
-          .run(`Agent run queued: ${String(run.title)}`.slice(0, 600), runId, now, now, itemId);
-        return 'linked';
-      });
-    },
-
     /**
-     * Reads linked Agent desk runs (never changes them). An accepted run makes its
-     * idea "Delivered?" for the owner to confirm; a stopped run reopens it.
+     * Reads linked runs of the retired Agent desk (never changes them). An accepted run makes its
+     * idea "Delivered?" for the owner to confirm; a stopped run (including one closed by the
+     * retirement) reopens it. Nothing links new runs any more.
      * Returns how many items changed.
      */
     syncAgentRuns(now: string): number {

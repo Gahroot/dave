@@ -288,10 +288,9 @@ describe('owner decisions on items', () => {
   });
 });
 
-describe('client ideas and agent runs', () => {
+describe('client ideas and retired agent runs (history only)', () => {
   const IDEA = 'mi-abcdefabcdefabcdefabcdef';
   const RUN = '12345678-1234-1234-1234-123456789abc';
-  const OTHER_RUN = '12345678-1234-1234-1234-123456789abd';
   function withIdea(service: MeetingService): void {
     const [id] = importMeetings(service, 1);
     db.exec("INSERT OR IGNORE INTO projects VALUES('p1','/work/acme','Acme','2026-01-01','2026-01-01')");
@@ -299,57 +298,38 @@ describe('client ideas and agent runs', () => {
       VALUES (?, ?, 'pain_point', 'Export times out', 'The CSV export keeps timing out', 5, 'Jane Client', 'client', 'p1', ?, 'open', ?, ?)`)
       .run(IDEA, id!, JSON.stringify({ title: 'Background export', outcome: 'Exports finish', acceptance: ['a', 'b'] }), NOW.toISOString(), NOW.toISOString());
   }
-  const addRun = (id: string, status: string) => db.prepare(`INSERT INTO agent_runs(id, project_id, request_key, request_json, title, prompt, criteria_json, checks_json, status, branch, next_prompt, created_at, updated_at)
-    VALUES (?, 'p1', ?, '{}', 'Background export', 'p', '[]', '[]', ?, ?, '', ?, ?)`).run(id, `k-${id}`, status, `dave/${id}`, NOW.toISOString(), NOW.toISOString());
-  const setRun = (id: string, status: string) => db.prepare('UPDATE agent_runs SET status = ? WHERE id = ?').run(status, id);
+  /** A link the retired Agent desk made before it was retired. */
+  const linked = (status: string) => {
+    db.prepare(`INSERT INTO agent_runs(id, project_id, request_key, request_json, title, prompt, criteria_json, checks_json, status, branch, next_prompt, created_at, updated_at)
+      VALUES (?, 'p1', ?, '{}', 'Background export', 'p', '[]', '[]', ?, ?, '', ?, ?)`).run(RUN, `k-${RUN}`, status, `dave/${RUN}`, NOW.toISOString(), NOW.toISOString());
+    db.prepare("UPDATE meeting_items SET status = 'planned', agent_run_id = ? WHERE id = ?").run(RUN, IDEA);
+  };
+  const setRun = (status: string) => db.prepare('UPDATE agent_runs SET status = ? WHERE id = ?').run(status, RUN);
 
-  it('builds a draft, links the started run, and asks "Delivered?" once the run is accepted', () => {
+  it('builds a read-only draft; nothing links new runs', () => {
     const { service } = setup();
     withIdea(service);
     expect(service.assignment(IDEA)).toMatchObject({ projectId: 'p1', title: 'Background export', criteria: ['a', 'b'] });
-    addRun(RUN, 'queued');
-    expect(service.linkRun(IDEA, RUN)).toMatchObject({ status: 'planned', agentRunId: RUN, statusNote: 'Agent run queued: Background export' });
-    // Retrying the same link is harmless.
-    expect(service.linkRun(IDEA, RUN)).toMatchObject({ status: 'planned' });
+    expect((service as unknown as Record<string, unknown>).linkRun).toBeUndefined();
+  });
 
-    setRun(RUN, 'review');
+  it('an accepted historical run asks "Delivered?", never closes it', () => {
+    const { service } = setup();
+    withIdea(service);
+    linked('review');
     expect(service.items({ kinds: ['pain_point'], statuses: ['planned'] }).map(i => i.id)).toEqual([IDEA]);
-    setRun(RUN, 'accepted');
+    setRun('accepted');
     const [idea] = service.items({ kinds: ['pain_point'], statuses: ['looks_done'] });
     expect(idea).toMatchObject({ id: IDEA, status: 'looks_done', statusSource: 'agent', suggestedStatus: 'done', statusNote: 'Agent run accepted: Background export' });
-    // Never closed on its own: the owner confirms.
     expect(service.setItemStatus(IDEA, 'confirm')).toMatchObject({ status: 'done', statusSource: 'user' });
   });
 
-  it('reopens the idea when its run is stopped, so another run can be linked', () => {
+  it('reopens the idea when its run was stopped (as retirement does to leftover runs)', () => {
     const { service } = setup();
     withIdea(service);
-    addRun(RUN, 'queued');
-    addRun(OTHER_RUN, 'queued');
-    service.linkRun(IDEA, RUN);
-    expect(() => service.linkRun(IDEA, OTHER_RUN)).toThrow('already planned');
-    setRun(RUN, 'stopped');
+    linked('queued');
+    setRun('stopped');
     expect(service.items({ kinds: ['pain_point'], statuses: ['open'] })[0]).toMatchObject({ id: IDEA, status: 'open', statusNote: 'The agent run was stopped' });
-    expect(service.linkRun(IDEA, OTHER_RUN)).toMatchObject({ status: 'planned', agentRunId: OTHER_RUN });
-  });
-
-  it('refuses bad ids, unknown runs, promises and runs linked elsewhere', () => {
-    const { service } = setup();
-    withIdea(service);
-    addRun(RUN, 'queued');
-    expect(() => service.linkRun(IDEA, 'not-a-run')).toThrow('Invalid run');
-    expect(() => service.linkRun(IDEA, OTHER_RUN)).toThrow('Unknown item or run');
-    expect(() => service.linkRun('mi-nope', RUN)).toThrow('Unknown item');
-    const second = 'mi-bcdefabcdefabcdefabcdefa';
-    db.prepare(`INSERT INTO meeting_items(id, recording_id, kind, text, quote, at_seconds, speaker, speaker_role, project_id, feature_json, status, created_at, updated_at)
-      SELECT ?, recording_id, kind, 'Another idea', 'Another quote from the client', at_seconds, speaker, speaker_role, project_id, feature_json, 'open', created_at, updated_at FROM meeting_items WHERE id = ?`).run(second, IDEA);
-    service.linkRun(IDEA, RUN);
-    expect(() => service.linkRun(second, RUN)).toThrow('linked to another idea');
-    const promise = 'mi-cdefabcdefabcdefabcdefab';
-    db.prepare(`INSERT INTO meeting_items(id, recording_id, kind, text, quote, at_seconds, speaker, speaker_role, status, created_at, updated_at)
-      SELECT ?, recording_id, 'commitment', 'Send docs', 'I will send the docs', 1, 'Dave', 'me', 'open', created_at, updated_at FROM meeting_items WHERE id = ?`).run(promise, IDEA);
-    expect(() => service.linkRun(promise, OTHER_RUN)).toThrow('Only a client idea');
-    expect(() => service.assignment(promise)).toThrow('Only a client pain point');
   });
 });
 

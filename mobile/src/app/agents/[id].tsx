@@ -8,7 +8,7 @@ export default function RunRoute() {
   const router = useRouter();
   const id = runId(params.id);
   if (!id) return <><Stack.Screen options={{ title: "Run" }} /><Screen>
-    <EmptyState title="This run link is invalid" message="Inspect the response and evidence before accepting work."
+    <EmptyState title="This run link is invalid" message="Choose a run from the Agent desk history."
       action={<Button title="All runs" onPress={() => router.replace("/agents")} />} />
   </Screen></>;
   return <><Stack.Screen options={{ title: "Run" }} /><RunWorkspace key={id} id={id} /></>;

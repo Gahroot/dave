@@ -524,19 +524,6 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       return store.items({ ...filter, limit: 500 });
     },
 
-    /** Links the Agent desk run the owner just started to the client idea it came from. */
-    linkRun(id: string, runId: unknown): MeetingItem {
-      if (!isItemId(id)) throw new MeetingError(404, 'Unknown item');
-      if (typeof runId !== 'string' || !/^[a-f0-9-]{36}$/.test(runId)) throw new MeetingError(400, 'Invalid run');
-      const result = store.linkAgentRun(id, runId, now().toISOString());
-      if (result === 'not_found') throw new MeetingError(404, 'Unknown item or run');
-      if (result === 'not_idea') throw new MeetingError(409, 'Only a client idea can be linked to a run');
-      if (result === 'busy') throw new MeetingError(409, 'This idea is already planned or closed');
-      if (result === 'run_taken') throw new MeetingError(409, 'That run is linked to another idea');
-      if (result === 'linked') changed();
-      return store.item(id) as MeetingItem;
-    },
-
     /** An editable Agent desk draft for a pain point's feature idea. Nothing is queued. */
     assignment(id: string): AssignmentDraft {
       const item = isItemId(id) ? store.item(id) : null;

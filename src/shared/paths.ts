@@ -11,7 +11,8 @@ export type SourcePaths = {
   /** The only directory this app writes to. */
   appHome: string;
   ezboss: { links: string; plan: string; sessions: string };
-  ezcoder: { taskProjects: string; sessions: string; appWorkspace: string };
+  /** playEvidence / playSessions: EZ Coder Play's evidence export and coder sessions (read-only, never written). */
+  ezcoder: { taskProjects: string; sessions: string; appWorkspace: string; playEvidence: string; playSessions: string };
   pew2: { knownProjects: string };
   metadataFile: string;
 };
@@ -33,6 +34,8 @@ export function sourcePaths(
       taskProjects: path.join(ezcoder, "tasks", "projects"),
       sessions: path.join(ezcoder, "sessions"),
       appWorkspace: path.join(ezcoder, "ezcoder-app-workspace.json"),
+      playEvidence: path.join(ezcoder, "play", "evidence"),
+      playSessions: path.join(ezcoder, "play", "sessions"),
     },
     pew2: { knownProjects: path.join(home, ".pew2", "known-projects.json") },
     metadataFile: path.join(appHome, "portfolio.yaml"),

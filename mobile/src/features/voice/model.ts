@@ -52,8 +52,6 @@ export function phonePathToWebRoute(pathname: string, params: RouteParams = {}):
     }
     case "agents": {
       if (second === undefined) return "#agents";
-      if (second === "new") return `#agents${query({ view: "new", project: id(first(params.project)) })}`;
-      if (second === "settings") return "#agents?view=settings";
       return RUN_ID.test(second) ? `#agents/${second}` : "#agents";
     }
     case "cleanup": { const bucket = first(params.bucket); return `#cleanup${query({ bucket: BUCKETS.find((b) => b === bucket) ?? null })}`; }
@@ -82,8 +80,7 @@ export function webRouteToPhoneHref(hash: string): string | null {
       return route.section === "promises" ? "/(tabs)/meetings" : `/(tabs)/meetings?section=${route.section}`;
     case "agents":
       if (route.runId) return `/agents/${route.runId}`;
-      if (route.view === "new") return `/agents/new${query({ project: route.project, handoff: route.handoff, meetingItem: route.meetingItem })}`;
-      if (route.view === "settings") return "/agents/settings";
+      // The retired Agent desk has no composer or settings screens: those links open its history.
       return "/agents";
     case "cleanup": return route.bucket ? `/cleanup?bucket=${route.bucket}` : "/cleanup";
     case "connections": return "/connections";

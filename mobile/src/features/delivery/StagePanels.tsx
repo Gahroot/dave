@@ -2,23 +2,10 @@
 import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { usePreventRemove } from "expo-router";
-import { Bot, Copy } from "lucide-react-native";
 import { MILESTONE_STATUS, type MilestoneStatus } from "../../../../src/ui/status.ts";
-import { Button, confirm, Inline, Stack } from "../../ui/primitives";
+import { confirm } from "../../ui/primitives";
 import { StatusIcon, type StatusSpec } from "../../ui/status";
 import { colors, space, text } from "../../ui/theme";
-
-export type Method = "connected" | "manual";
-
-export function WorkMethod({ method, onChange, connected, manual }: { method: Method; onChange: (method: Method) => void; connected: ReactNode; manual: ReactNode }) {
-  return <Stack gap={space.sm}>
-    <View accessibilityLabel="Delivery method"><Inline>
-      <Button title="Run in DAVE" icon={Bot} compact variant={method === "connected" ? "primary" : "secondary"} accessibilityHint={method === "connected" ? "Selected" : undefined} onPress={() => onChange("connected")} />
-      <Button title="Use another tool" icon={Copy} compact variant={method === "manual" ? "primary" : "secondary"} accessibilityHint={method === "manual" ? "Selected" : undefined} onPress={() => onChange("manual")} />
-    </Inline></View>
-    {method === "connected" ? connected : manual}
-  </Stack>;
-}
 
 /** The milestone order as a visible stepper: one mark and one word per piece, the current one emphasised. */
 export function MilestoneSequence({ items, current }: { items: { id: string; title: string; status: MilestoneStatus }[]; current?: string | undefined }) {

@@ -1,12 +1,7 @@
 import type { ReactNode } from "react";
-import { Button, Group, Stack } from "@mantine/core";
-import { Bot, Copy } from "lucide-react";
+import { Stack } from "@mantine/core";
 import { StatusIcon } from "../../components/Status.tsx";
 import { MILESTONE_STATUS, type MilestoneStatus } from "../../status.ts";
-
-export function WorkMethod({ method, onChange, connected, manual }: { method: "connected" | "manual"; onChange: (method: "connected" | "manual") => void; connected: ReactNode; manual: ReactNode }) {
-  return <Stack gap="sm"><Group aria-label="Delivery method" gap="xs"><Button variant={method === "connected" ? "filled" : "default"} leftSection={<Bot size={16} aria-hidden="true" />} aria-pressed={method === "connected"} onClick={() => onChange("connected")}>Run in DAVE</Button><Button variant={method === "manual" ? "filled" : "default"} leftSection={<Copy size={16} aria-hidden="true" />} aria-pressed={method === "manual"} onClick={() => onChange("manual")}>Use another tool</Button></Group>{method === "connected" ? connected : manual}</Stack>;
-}
 
 /** The milestone order as a visible stepper: one mark and one word per piece, the current one emphasised. */
 export function MilestoneSequence({ items, current }: { items: { id: string; title: string; status: MilestoneStatus }[]; current?: string | undefined }) {

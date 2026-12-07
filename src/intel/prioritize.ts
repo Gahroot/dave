@@ -188,8 +188,10 @@ export function briefFor(o: Pick<Objective, "id" | "targetItemIds" | "objective"
   const lines = [`Objective: ${o.objective}`, `Project: ${o.projectName}`, `Why now: ${o.whyNow}`];
   if (o.dueDate) lines.push(`Date: ${o.dueDate}`);
   lines.push("Definition of done:", ...o.definitionOfDone.map((d) => `- ${d}`));
-  const ctx = o.evidence.filter((e) => e.quote).slice(0, 3).map((e) => `- ${e.label}: "${trim(e.quote ?? "", 160)}"`);
-  if (ctx.length) lines.push("Context from the client:", ...ctx);
+  // Where it came from, never what the client said: verbatim meeting quotes stay inside DAVE (the brief is what Pew
+  // and EZ Coder read). DAVE's own screens still show the quotes beside the provenance.
+  const sources = [...new Set(o.evidence.map((e) => e.label))].slice(0, 3);
+  if (sources.length) lines.push(`Sources in DAVE: ${sources.join("; ")}`);
   lines.push("Constraints: stay within this objective; do not deploy, merge or contact the client; report what you changed and how you checked it so a person can verify it.");
   lines.push("", `DAVE-Objective: ${o.id}`, `DAVE-Items: ${o.targetItemIds.join(",")}`, `When you commit, add the trailer \`DAVE-Objective: ${o.id}\`.`);
   return lines.join("\n");

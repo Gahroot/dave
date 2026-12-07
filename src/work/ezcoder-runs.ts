@@ -108,11 +108,12 @@ async function listFiles(paths: SourcePaths, signal?: AbortSignal): Promise<Sess
 /**
  * Finished EZ Coder runs in session files whose size or mtime changed since the last poll (newest first, at most 50
  * files per poll). Reads only a bounded head and tail of each file, through readOnlyFs. Text is redacted and clipped.
- * Cursors advance for every file read, so an unchanged file is never read again.
+ * Cursors advance for every file read, so an unchanged file is never read again. `cursor` keeps EZ Coder Play's coder
+ * sessions (same format, under ~/.ezcoder/play/sessions) apart from ordinary sessions.
  */
-export async function scanEzcoderRuns(db: Db, paths: SourcePaths, at: string, signal?: AbortSignal): Promise<EzcoderRun[]> {
+export async function scanEzcoderRuns(db: Db, paths: SourcePaths, at: string, signal?: AbortSignal, cursor = CURSOR): Promise<EzcoderRun[]> {
   const files = (await listFiles(paths, signal))
-    .filter((f) => getCursor(db, CURSOR, f.file) !== `${f.size}:${f.mtimeMs}`)
+    .filter((f) => getCursor(db, cursor, f.file) !== `${f.size}:${f.mtimeMs}`)
     .sort((a, b) => b.mtimeMs - a.mtimeMs || a.file.localeCompare(b.file))
     .slice(0, MAX_FILES_PER_POLL);
   const runs: EzcoderRun[] = [];
@@ -133,7 +134,7 @@ export async function scanEzcoderRuns(db: Db, paths: SourcePaths, at: string, si
         }
       }
     } catch { /* unreadable file: skip it this time and every time until it changes */ }
-    setCursor(db, CURSOR, f.file, `${f.size}:${f.mtimeMs}`, at);
+    setCursor(db, cursor, f.file, `${f.size}:${f.mtimeMs}`, at);
   }
   return runs.sort((a, b) => a.at.localeCompare(b.at) || a.sessionId.localeCompare(b.sessionId) || a.generation - b.generation);
 }
