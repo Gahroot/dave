@@ -149,7 +149,7 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   work.onProgress((report) => ledger.onProgress(report));
   registerWorkRoutes(app, work);
   // Prepared next actions and the briefing. Record ops only: DAVE never starts work (hand_to_ezcoder is refused).
-  const next = createNextService({ db, intel, meetings, work, ledger, now: () => new Date() });
+  const next = createNextService({ db, intel, meetings, work, ledger, now: () => new Date(), play: () => work.playSnapshot() });
   registerNextRoutes(app, next);
   registerReviewRoutes(app, ledger, intel);
   // Talk to DAVE. Registered last so it closes first (voice, then documents, then the hooks above).

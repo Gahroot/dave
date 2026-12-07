@@ -37,69 +37,22 @@ The server alone serves the last built UI; Vite proxies API requests to port 431
 
 - **Discovery is still read-only.** Portfolio scans, summaries and manual handoffs
   never execute project commands or modify external sources.
-- **Agent desk is an explicit execution mode.** When enabled, user-authorized
-  assignments create Git worktrees, launch the installed ACP agent, resume its
-  conversations and run approved checks. This writes Git worktree/branch metadata
-  and the agent's own session storage. It is not a sandbox.
+- **DAVE never executes work.** It publishes objective proposals
+  (`GET /api/intel/proposals`) that you authorize in Pew; EZ Coder Play carries them
+  out. DAVE reads Play's evidence files read-only and never closes a promise on its own.
 - **The command center maintains its own storage automatically.** Summaries and
   rankings are generated and refreshed without you. You are not its database
   administrator.
 
-## Connected agent platform
+## Proposals, Play work and the retired Agent desk
 
-1. Open **Agent desk**. Review the execution risk, enable execution, uncheck
-   **Pause new starts**, and save. Execution is disabled by default; every server
-   restart pauses new starts until you explicitly resume.
-2. Queue an assignment for a discovered, clean Git repository. Include acceptance
-   criteria and, optionally, approved checks as JSON argument arrays, e.g.
-   `[{"label":"Tests","command":"npm","args":["test"]}]`. No shell interpolation.
-   Git identity/commits and dependency installation remain your responsibility.
-3. DAVE creates `PCC_HOME/workspaces/<run-id>` on branch `dave/<run-id>`. The original
-   checkout must be clean so uncommitted work is never silently excluded. Nothing
-   is automatically committed, merged, deployed or deleted.
-4. Follow the run's activity. Permission requests from compatible ACP providers
-   appear as one-time choices. EZCoder currently auto-approves its own tools; its
-   messages/questions are addressed by replying after the turn ends.
-5. Inspect the diff and agent response, run configured checks, then reply/request
-   changes in the same session or explicitly accept the exact workspace evidence.
-   Acceptance requires every configured check to pass; manual-only review requires
-   a separate acknowledgement. Source changes invalidate prior check evidence.
-6. Failed/interrupted runs stay visible. Retry is explicit; disconnected runs also
-   require confirmation that previous work stopped. **Close without accepting**
-   retains the history and workspace without claiming completion.
-
-The initial runner is installed **EZCoder ACP** (`ezcoder acp`). Authenticate and
-configure it using its own tools; DAVE does not handle its credentials. Optional
-`DAVE_AGENT_COMMAND=/absolute/path/to/acp-wrapper` changes the executable; DAVE passes
-`acp` as its argument. Other wrappers must implement ACP v1 session loading; they
-are not verified integrations. Claude/Codex-native adapters, terminal emulation,
-auto-merge, remote workers and operating-system sandboxing are not implemented.
-
-Limits: 2 active runs globally / 1 per project / review backlog 3 by default,
-configurable in Agent desk; up to 100 unresolved assignments and 12 turns each.
-Dependencies start only after human acceptance. Acceptance does not integrate code
-into another worktree: dependent assignments start from the original checkout's
-current HEAD, so integrate prerequisite changes outside DAVE before dispatching
-code-dependent work. Pause dispatch while doing that. Limits count DAVE-owned
-runs, not arbitrary delegation inside an agent. Check processes time out after
-2 minutes; agent turns default to 30 minutes. Stored output is capped at 2,000
-chunks / approximately 1 MB per run, displayed activity at 500 events. Large
-changes fail review explicitly rather than pretending to provide complete evidence.
-
-Agents/checks run with your local account's privileges and can use the network,
-read credentials and incur provider charges. Worktrees are file separation, not
-access control. The process guardian ends the owned process group on stop, timeout
-or server-pipe loss; intentionally detached grandchildren can escape that group.
-Do not enable execution for untrusted repositories or untrusted agent programs.
-Agent requests cannot grant persistent permissions through DAVE. Common credential
-patterns are redacted from output, but arbitrary secrets/private prose cannot be
-reliably recognized; all run history stays in the local app database.
-
-Migration v9 adds tables without rewriting delivery history. Existing migration
-backups cover pre-upgrade committed state on this machine, not off-device disaster
-recovery. Workspaces are retained; disk usage requires operator management.
-
-Implementation plan and provenance: [docs/agent-platform-plan.md](docs/agent-platform-plan.md).
+DAVE turns meeting commitments into sanitized, revisioned objective proposals for
+Pew (no client quotes, transcripts, e-mails or links). The **Work** page shows
+EZ Coder Play work read from `~/.ezcoder/play/evidence/` (claims and observed checks
+kept apart) and the retired Agent desk's history, read-only. Finished Play work
+offers **Review delivery**; closing the promise is your separate step. Details:
+[docs/intel-execute.md](docs/intel-execute.md). Old plan:
+[docs/agent-platform-plan.md](docs/agent-platform-plan.md) (historical).
 
 ## Fathom meetings (optional)
 
@@ -132,12 +85,12 @@ turn analysis on.
   plan commitment unless you had closed it on purpose. Meetings analyzed before this
   change get the same rule-based reading straight away.
 - **Promises.** Open, overdue, due soon, or "not followed up" (7+ days, no work on
-  the project since). Evidence (a later meeting, commits, accepted Agent desk runs,
+  the project since). Evidence (a later meeting, commits, finished EZ Coder Play work, historical Agent desk runs,
   finished milestones, done EZBoss tasks) only moves a promise to **Looks done?**;
   you confirm. The 6-hourly follow-up check uses the model only with the switch on.
 - **Where it shows.** Inbox and Today (promises 60 to 90, client ideas 45), the
   **Meetings** page, and a "From meetings" panel on each project's Work tab. A client
-  pain point's feature idea can open an editable Agent desk draft; you start it.
+  pain point's feature idea becomes plan work that DAVE can propose for execution.
 - **Forget and disconnect.** "Forget meeting" deletes its transcript and items and
   prevents re-import. Disconnect removes the key and can keep or delete meetings.
   Transcripts stay in `pcc.db` (and its migration backups) on this Mac.

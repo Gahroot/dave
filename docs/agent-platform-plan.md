@@ -1,4 +1,7 @@
-# DAVE connected agent platform
+# DAVE connected agent platform (retired)
+
+> **Retired.** DAVE no longer runs agents. Execution moved to EZ Coder Play, authorized by the operator through Pew;
+> DAVE keeps this history read-only. See [intel-execute.md](intel-execute.md). The plan below is kept for provenance.
 
 ## Objective and boundary
 Keep cross-project awareness; replace manual handoffs with connected execution and review. Existing uncommitted work is the authorized baseline. No live project runs, publishing, commits, dependency additions, or destructive workspace cleanup during implementation.

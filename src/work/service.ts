@@ -47,6 +47,8 @@ export type WorkService = {
   onProgress(listener: (r: ProgressReport) => void): () => void;
   /** EZ Coder Play's exported evidence, read-only, newest first. */
   playWork(): Promise<PlayEvidence[]>;
+  /** The Play evidence as of the last poll or playWork() read (synchronous, for prepared actions). */
+  playSnapshot(): PlayEvidence[];
   start(): void;
   close(): void;
 };
@@ -139,6 +141,7 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
   }
 
   let pendingPlay = new Map<string, PlayEvidence>();
+  let lastPlay: PlayEvidence[] = [];
   const safeResolve = (id: string) => { try { return opts.resolveObjective?.(id) ?? null; } catch { return null; } };
   const cleanTitle = (e: PlayEvidence): string => `EZ Coder Play objective ${e.state}: ${e.jobs.length} job(s)`;
   async function firstJobProject(e: PlayEvidence, projects: WorkProject[]): Promise<WorkProject | null> {
@@ -148,6 +151,7 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
   /** Evidence files whose size or mtime changed since the last poll. */
   async function changedPlayEvidence(): Promise<PlayEvidenceFile[]> {
     const files = await readPlayEvidence(paths.ezcoder.playEvidence);
+    lastPlay = files.map((f) => f.evidence);
     const changed = files.filter((f) => getCursor(db, "play-evidence", f.file) !== `${f.size}:${f.mtimeMs}`);
     const at = now().toISOString();
     for (const f of changed) setCursor(db, "play-evidence", f.file, `${f.size}:${f.mtimeMs}`, at);
@@ -220,7 +224,8 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
     settings,
     setSettings: ({ github }) => { writeSettings(db, github, now().toISOString()); return settings(); },
     onProgress: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    playWork: async () => { try { return (await readPlayEvidence(paths.ezcoder.playEvidence)).map((f) => f.evidence); } catch { return []; } },
+    playWork: async () => { try { lastPlay = (await readPlayEvidence(paths.ezcoder.playEvidence)).map((f) => f.evidence); return lastPlay; } catch { return []; } },
+    playSnapshot: () => lastPlay,
     start() {
       if (timer) return;
       controller = new AbortController();

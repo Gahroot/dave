@@ -148,6 +148,24 @@ export function evidenceSummary(e: PlayEvidence): string {
   return cleanText(parts.join("; "), 1000);
 }
 
+/** Review lines for the owner: per job what was observed (commits, runner checks) and what is only claimed. */
+export function evidenceLines(e: PlayEvidence): { lines: string[]; missing: string[] } {
+  const lines: string[] = [];
+  const missing: string[] = [];
+  for (const j of e.jobs) {
+    lines.push(`- ${path.basename(j.project)}: ${j.state}${j.branch ? ` on ${j.branch}` : ""}; ${j.commits.length} commit(s), ${j.changedFiles.length} changed file(s)`);
+    for (const c of j.checks) lines.push(`    ${c.observed ? "observed" : "claimed"} check ${c.name}: exit ${c.exitCode ?? "unknown"}`);
+    for (const c of j.criteria) lines.push(`    ${c.id}: ${c.status.replace("_", " ")}${c.note ? ` (${c.note})` : ""}`);
+    for (const b of j.blockers) lines.push(`    blocker: ${b}`);
+    for (const r of j.risks) lines.push(`    risk: ${r}`);
+    if (!j.checks.some((c) => c.observed)) missing.push(`No check was observed running for ${path.basename(j.project)}`);
+    if (j.criteria.some((c) => c.status !== "claimed_pass")) missing.push(`Some criteria for ${path.basename(j.project)} are not claimed passing`);
+  }
+  if (!e.jobs.length) missing.push("EZ Coder Play exported no job evidence");
+  missing.push(e.verifiedBy ? "DAVE has not seen the client confirm it" : "Nobody has verified the work yet; the completion is a claim");
+  return { lines: lines.slice(0, 60), missing: missing.slice(0, 6) };
+}
+
 /**
  * "Looks done?" for the open meeting promises behind the linked items, once Play reports the objective completed or
  * verified. Only suggests (status looks_done); never closes. Evidence ids are per state, so a "Not yet" on a completion

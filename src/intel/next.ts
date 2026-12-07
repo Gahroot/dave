@@ -12,7 +12,8 @@ import type { ProjectIntel } from "./types.ts";
 import type { LedgerApi } from "./ledger-types.ts";
 import type { ProgressReport } from "../work/types.ts";
 import { EXECUTION_OPS, NEXT_QUEUE_MAX, type Briefing, type BriefingCaller, type NextActResult, type NextState, type PreparedAction, type PreparedOp, type PreparedOpName } from "./next-types.ts";
-import { applySkips, prepareActions, type PromiseInput } from "./prepare.ts";
+import { applySkips, prepareActions, type PlayDeliveryInput, type PromiseInput } from "./prepare.ts";
+import { evidenceLines, type PlayEvidence } from "../work/play-evidence.ts";
 import { buildBriefing } from "./briefing.ts";
 
 export class NextError extends Error {
@@ -39,6 +40,8 @@ export type NextServiceOptions = {
   work: { progress(query: { since?: string; projectId?: string; limit?: number }): ProgressReport[] };
   ledger: LedgerApi;
   now: () => Date;
+  /** EZ Coder Play evidence as last read by the work watcher (read-only files; DAVE never calls Play). */
+  play?: () => PlayEvidence[];
 };
 
 export type NextActBody = { op: PreparedOpName; note?: string; date?: string };
@@ -74,6 +77,35 @@ export function createNextService(opts: NextServiceOptions): NextService {
     }));
   }
 
+  /** Finished Play objectives traced to the open, firm promises behind them (objective → items → meeting items). */
+  function playDeliveries(): PlayDeliveryInput[] {
+    let evidence: PlayEvidence[] = [];
+    try { evidence = opts.play?.() ?? []; } catch { evidence = []; }
+    const done = evidence.filter((e) => (e.state === "completed" || e.state === "verified") && e.proposalId);
+    if (!done.length) return [];
+    let open: MeetingItem[] = [];
+    try { open = meetings.items({ kinds: ["commitment"], statuses: ["open", "looks_done"] }).filter((i) => strengthOf(i) === "firm"); } catch { open = []; }
+    const byId = new Map(open.map((i) => [i.id, i]));
+    let objectives: ReturnType<IntelService["objectives"]> = [];
+    try { objectives = intel.objectives(); } catch { objectives = []; }
+    const out: PlayDeliveryInput[] = [];
+    for (const e of done) {
+      const o = objectives.find((x) => x.id === e.proposalId);
+      if (!o) continue;
+      let items: ReturnType<IntelService["store"]["items"]> = [];
+      try { items = intel.store.items(o.projectId).filter((i) => o.targetItemIds.includes(i.id)); } catch { items = []; }
+      const meetingIds = [...new Set(items.flatMap((i) => i.provenance.filter((p) => p.sourceKind === "meeting" && p.sourceId).map((p) => p.sourceId as string)))].sort();
+      const { lines, missing } = evidenceLines(e);
+      for (const id of meetingIds) {
+        const m = byId.get(id);
+        if (!m) continue;
+        out.push({ objectiveId: e.objectiveId, proposalId: o.id, state: e.state as "completed" | "verified", updatedAt: e.updatedAt, verifiedVia: e.verifiedBy?.via ?? null,
+          projectId: o.projectId, projectName: o.projectName, promise: { id: m.id, text: m.text, meetingTitle: m.meetingTitle, meetingAt: m.meetingAt }, lines, missing });
+      }
+    }
+    return out;
+  }
+
   function prepareAll(): PreparedAction[] {
     const now = opts.now();
     const focus = intel.focus();
@@ -83,7 +115,7 @@ export function createNextService(opts: NextServiceOptions): NextService {
     }
     let progress: ProgressReport[] = [];
     try { progress = work.progress({ since: new Date(now.getTime() - PROGRESS_DAYS * DAY_MS).toISOString(), limit: 50 }); } catch { progress = []; }
-    return prepareActions({ now, focus, projects, promises: promises(), progress });
+    return prepareActions({ now, focus, projects, promises: promises(), progress, playDeliveries: playDeliveries() });
   }
 
   function stateOf(all: PreparedAction[]): NextState {

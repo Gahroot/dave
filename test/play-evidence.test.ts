@@ -111,3 +111,67 @@ describe("EZ Coder Play evidence intake (read-only)", () => {
     expect(promise(h).status).not.toBe("done");
   });
 });
+
+import { createNextService } from "../src/intel/next.ts";
+import { fakeLedger } from "./intel-prepare-fixture.ts";
+
+describe("prepared 'review delivery / close promise' from Play evidence", () => {
+  async function withNext() {
+    const s = await setup();
+    const done: string[] = [];
+    const meetings = {
+      items: (f: Parameters<typeof s.h.meetings.items>[0]) => s.h.meetings.items(f),
+      setItemStatus: (id: string, action: unknown) => {
+        done.push(`${id}:${String(action)}`);
+        s.h.meetings.setItemStatus(id, { status: "done", source: "user", note: null }, "2026-10-12T12:00:00.000Z");
+        return s.h.meetings.item(id)!;
+      },
+    };
+    const next = createNextService({ db: s.h.db, intel: s.h.intel, meetings, work: { progress: () => [] }, ledger: fakeLedger().ledger,
+      now: () => new Date("2026-10-12T09:30:00.000Z"), play: () => s.work.playSnapshot() });
+    return { ...s, next, done };
+  }
+  const review = (n: ReturnType<typeof createNextService>) => n.next().queue.find((a) => a.title.startsWith("Review delivery"));
+
+  it("offers nothing while Play work is still running", async () => {
+    const { work, next, writeEvidence } = await withNext();
+    writeEvidence("running");
+    await work.poll();
+    expect(review(next)).toBeUndefined();
+  });
+
+  it("offers review first and closing only as an explicit second step; never closes by itself", async () => {
+    const { h, work, next, writeEvidence, proposal, done } = await withNext();
+    writeEvidence("completed");
+    await work.poll();
+    const a = review(next)!;
+    expect(a).toMatchObject({ kind: "verify", effort: "review_then_tap", objectiveId: proposal.proposalId, primary: { label: "Review delivery", op: { op: "copy" } },
+      uncertain: "Completion is claimed by EZ Coder Play, not verified" });
+    expect(a.secondary[0]).toEqual({ label: "Close promise", op: { op: "mark_promise_done", meetingItemId: PROMISE } });
+    expect(a.secondary.map((x) => x.op.op)).toEqual(["mark_promise_done", "skip", "defer"]);
+    expect(a.draft?.text).toContain("ac1: claimed pass");
+    expect(a.draft?.text).toContain("observed check npm test: exit 0");
+    expect(a.draft?.text).not.toContain("before the audit");
+    // Preparing and reviewing change nothing.
+    next.next();
+    expect(next.act(a.id, { op: "copy" }).summary).toContain("ready to copy");
+    expect(promise(h).status).toBe("looks_done");
+    expect(done).toEqual([]);
+    // Only the owner's explicit step closes it.
+    expect(() => next.act(a.id, { op: "hand_to_ezcoder" })).toThrow();
+    next.act(review(next)!.id, { op: "mark_promise_done" });
+    expect(done).toEqual([`${PROMISE}:done`]);
+    expect(promise(h).status).toBe("done");
+    expect(review(next)).toBeUndefined();
+  });
+
+  it("operator verification in Play still needs the owner's close in DAVE", async () => {
+    const { h, work, next, writeEvidence } = await withNext();
+    writeEvidence("verified", { verifiedBy: { via: "phone", at: "2026-10-12T09:10:00.000Z" } });
+    await work.poll();
+    const a = review(next)!;
+    expect(a.whyNow).toContain("still open in DAVE");
+    expect(a.uncertain).toBeNull();
+    expect(promise(h).status).not.toBe("done");
+  });
+});

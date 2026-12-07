@@ -22,6 +22,26 @@ export type PromiseInput = {
   looksDone: boolean;
 };
 
+/**
+ * EZ Coder Play reports an objective finished (completed = the coders' claim; verified = the operator accepted the
+ * evidence in Play). One per open promise behind it. DAVE only offers a review; closing the promise stays the owner's
+ * explicit step here (Pew asks for a spoken yes before it calls act).
+ */
+export type PlayDeliveryInput = {
+  objectiveId: string;
+  proposalId: string;
+  state: "completed" | "verified";
+  updatedAt: string;
+  verifiedVia: string | null;
+  projectId: string;
+  projectName: string;
+  promise: { id: string; text: string; meetingTitle: string; meetingAt: string };
+  /** Plain review lines: jobs, commits, checks (observed vs claimed), criteria claims, blockers. No quotes. */
+  lines: string[];
+  /** What DAVE could not confirm. */
+  missing: string[];
+};
+
 export type PrepareInput = {
   now: Date;
   focus: FocusState;
@@ -30,6 +50,8 @@ export type PrepareInput = {
   promises: PromiseInput[];
   /** Recent progress reports, any order. */
   progress: ProgressReport[];
+  /** Finished EZ Coder Play work behind open promises (optional; read from Play's evidence files). */
+  playDeliveries?: PlayDeliveryInput[];
 };
 
 export const BOOST_OVERDUE = 30;
@@ -291,6 +313,38 @@ function followUps(input: PrepareInput, names: Map<string, string>, scores: Map<
   });
 }
 
+// ---- review delivery from EZ Coder Play ---------------------------------------------------------------------
+
+/**
+ * "Review delivery / close promise": a verify action whose primary step only copies the review checklist. Closing the
+ * promise is a separate, explicit secondary step (mark_promise_done); nothing here closes anything by itself.
+ */
+function playDeliveries(input: PrepareInput, scores: Map<string, number>): Draft[] {
+  return [...(input.playDeliveries ?? [])].sort((a, b) => cmp(a.objectiveId, b.objectiveId) || cmp(a.promise.id, b.promise.id)).map((d): Draft => {
+    const what = trim(d.promise.text.replace(/\.$/, ""), 160);
+    const claim = d.state === "verified"
+      ? `You accepted the EZ Coder Play evidence${d.verifiedVia ? ` (${d.verifiedVia})` : ""}; the promise is still open in DAVE.`
+      : "EZ Coder Play reports the work done. That is the coders' claim, not a verification.";
+    const text = [`Review the delivery for: ${what}`, `EZ Coder Play objective ${d.objectiveId} (DAVE objective ${d.proposalId}): ${d.state}`, "", ...d.lines, "",
+      "Before you close the promise:", "  [ ] Each acceptance criterion holds when you try it yourself", "  [ ] The client has it (or knows how to get it)"].join("\n");
+    return {
+      projectId: d.projectId, projectName: d.projectName, kind: "verify",
+      title: `Review delivery: ${trim(d.promise.text)}`,
+      whyNow: claim,
+      effort: "review_then_tap",
+      primary: { label: "Review delivery", op: { op: "copy" } },
+      secondary: [{ label: "Close promise", op: { op: "mark_promise_done", meetingItemId: d.promise.id } }],
+      draft: { kind: "checklist", to: null, subject: null, text },
+      doneWhen: ["You reviewed the delivery and closed the promise yourself, or said it is not done"],
+      evidence: [chipOf(`EZ Coder Play: ${d.state}`, d.updatedAt, "agent-task"), chipOf(d.promise.meetingTitle, d.promise.meetingAt, "meeting")],
+      missing: d.missing,
+      objectiveId: d.proposalId, targetItemIds: [], uncertain: d.state === "completed" ? "Completion is claimed by EZ Coder Play, not verified" : null,
+      base: scores.get(d.projectId) ?? 0, boost: BOOST_JUST_MOVED, target: `play:${d.objectiveId}:${d.promise.id}`,
+      basis: [d.objectiveId, d.state, d.updatedAt, d.promise.id],
+    };
+  });
+}
+
 // ---- plan moves: step, demo, target date, finish line -------------------------------------------------------
 
 function fromMove(pi: ProjectIntel, m: Move, b: number): Draft | null {
@@ -355,7 +409,10 @@ export function prepareActions(input: PrepareInput): PreparedAction[] {
     drafts.push(...decide(pi, b), ...chase(pi, now, b));
     for (const m of pi.plan.moves) { const d = fromMove(pi, m, b); if (d) drafts.push(d); }
   }
-  drafts.push(...followUps(input, names, scores, objectives));
+  const reviewed = new Set((input.playDeliveries ?? []).map((d) => d.promise.id));
+  drafts.push(...playDeliveries(input, scores));
+  // A promise under a Play delivery review gets that review instead of a second, plainer follow-up.
+  drafts.push(...followUps({ ...input, promises: input.promises.filter((p) => !reviewed.has(p.id)) }, names, scores, objectives));
   const seen = new Set<string>();
   const out: PreparedAction[] = [];
   for (const d of drafts) {
