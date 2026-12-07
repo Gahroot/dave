@@ -2,8 +2,19 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { strictObject } from "./provider-routes.ts";
 import { isRecordingId } from "../meetings/fathom-client.ts";
 import { MeetingError, parseSettingsPatch, type MeetingService } from "../meetings/service.ts";
+import type { MeetingItem } from "../meetings/types.ts";
 
 type Params = { id: string };
+type CallerQuery = { caller?: string };
+/** What Pew (phone/voice) reads: no verbatim meeting quote, and no status note (it can quote the meeting). */
+export type PewMeetingItem = Omit<MeetingItem, "quote" | "statusNote">;
+
+/** `?caller=pew` strips quotes for Pew; no caller is the app's own view; anything else is refused. */
+function viewFor(caller: unknown): ((item: MeetingItem) => MeetingItem | PewMeetingItem) | null {
+  if (caller === undefined) return (item) => item;
+  if (caller !== "pew") return null;
+  return ({ quote: _quote, statusNote: _note, ...rest }) => rest;
+}
 
 /**
  * Meetings namespace. Every route sits under /api/meetings, so the request
@@ -89,10 +100,15 @@ export function registerMeetingRoutes(app: FastifyInstance, service: MeetingServ
   });
 
   // Promises and client asks across meetings, for the Meetings page.
-  app.get("/api/meetings/items", async () => ({
-    promises: service.items({ kinds: ["commitment"], statuses: ["open", "looks_done"] }),
-    asks: service.items({ kinds: ["pain_point", "suggestion"], statuses: ["open", "planned", "looks_done"] }),
-  }));
+  // `?caller=pew`: the same lists without quotes (see docs/intel-execute.md, "Meeting routes Pew calls").
+  app.get<{ Querystring: CallerQuery }>("/api/meetings/items", async (req, reply) => {
+    const view = viewFor(req.query.caller);
+    if (!view) return reply.code(400).send({ error: "Unknown caller" });
+    return {
+      promises: service.items({ kinds: ["commitment"], statuses: ["open", "looks_done"] }).map(view),
+      asks: service.items({ kinds: ["pain_point", "suggestion"], statuses: ["open", "planned", "looks_done"] }).map(view),
+    };
+  });
 
   app.get("/api/meetings/projects", async () => ({ projects: service.projectChoices(), rules: service.rules() }));
 
@@ -122,17 +138,21 @@ export function registerMeetingRoutes(app: FastifyInstance, service: MeetingServ
   app.get<{ Params: Params }>("/api/meetings/items/:id/assignment", async (req, reply) =>
     handle(reply, () => service.assignment(req.params.id)));
 
-  app.post<{ Params: Params }>("/api/meetings/items/:id/status", async (req, reply) => {
+  app.post<{ Params: Params; Querystring: CallerQuery }>("/api/meetings/items/:id/status", async (req, reply) => {
+    const view = viewFor(req.query.caller);
+    if (!view) return reply.code(400).send({ error: "Unknown caller" });
     strictObject(req.body, ["action"]);
     const { action } = req.body;
-    return handle(reply, () => service.setItemStatus(req.params.id, action));
+    return handle(reply, () => view(service.setItemStatus(req.params.id, action)));
   });
 
   /** The owner's call: a promise ("firm") or only an idea ("tentative"). Re-analysis keeps it. */
-  app.post<{ Params: Params }>("/api/meetings/items/:id/strength", async (req, reply) => {
+  app.post<{ Params: Params; Querystring: CallerQuery }>("/api/meetings/items/:id/strength", async (req, reply) => {
+    const view = viewFor(req.query.caller);
+    if (!view) return reply.code(400).send({ error: "Unknown caller" });
     strictObject(req.body, ["strength"]);
     const { strength } = req.body;
-    return handle(reply, () => service.setItemStrength(req.params.id, strength));
+    return handle(reply, () => view(service.setItemStrength(req.params.id, strength)));
   });
 
   app.post<{ Params: Params }>("/api/meetings/recordings/:id/forget", async (req, reply) => {

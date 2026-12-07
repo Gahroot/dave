@@ -54,6 +54,34 @@ the separate secondary step `mark_promise_done`, which only runs when the owner 
 confirm token) posts it to `POST /api/intel/next/:id/act`. Completion is labelled a claim; verified work still needs the
 owner's close in DAVE.
 
+## Meeting routes Pew calls
+
+Base `http://127.0.0.1:4317` (the desktop window or the login service, `service.md`). Every request sends
+`Host: 127.0.0.1:4317` and the exact `Origin: http://127.0.0.1:4317`, GETs included (a non-browser client has no Fetch
+Metadata, so a GET without Origin is 403). POSTs also send `x-dave-csrf` from `GET /api/security/csrf` (`{ token }`,
+per server run: refetch after a restart or a 403) and `Content-Type: application/json` with a JSON object body. Unknown
+body keys are 400. Errors are `{ error }` with 400 (bad input), 403 (guard), 404 (unknown item), 409 (state).
+Add `?caller=pew` to the item routes: items then omit `quote` and `statusNote` (both can hold verbatim meeting words),
+so nothing Pew reads or speaks quotes a meeting. Other `caller` values are 400. Covered by
+`test/pew-meeting-routes.test.ts`.
+
+- `GET /api/meetings/items?caller=pew` → `{ promises: Item[], asks: Item[] }`. Promises: `kind: "commitment"`, status
+  `open|looks_done`; asks: `pain_point|suggestion`, status `open|planned|looks_done`; at most 500 each. `Item`:
+  `id` (`mi-` + 24 hex), `recordingId`, `kind`, `text` (DAVE's wording), `speaker`, `speakerRole`, `projectId`,
+  `projectName`, `dueDate`, `duePhrase`, `deliverable`, `feature`, `status`, `suggestedStatus` (`done|dropped|null`,
+  set while `looks_done`), `statusSource`, `statusChangedAt`, `strength` (`firm|tentative`), `strengthSource`,
+  `meetingTitle`, `meetingAt`, `meetingUrl`, `createdAt`, `updatedAt` (plus UI fields such as `atSeconds`, `edited`).
+- `POST /api/meetings/items/:id/status?caller=pew` `{ "action": "done"|"dropped"|"open"|"confirm"|"not_yet" }` → the
+  updated `Item`. `confirm`/`not_yet` answer a "Looks done?" suggestion (409 if the item is not `looks_done`);
+  `not_yet` reopens it and remembers the rejected evidence. Every change is recorded as the owner's (`statusSource:
+  "user"`). This is the only way a promise closes: sync, analysis, follow-up checks, work and Play evidence only ever
+  set `looks_done`. Pew posts `done`/`confirm` only after the operator's explicit yes.
+- `POST /api/meetings/items/:id/strength?caller=pew` `{ "strength": "firm"|"tentative" }` → the updated `Item`
+  (`strengthSource: "user"`, kept by re-analysis). Demoting withdraws only an inferred, unlocked plan item.
+- `POST /api/meetings/sync` `{}` → 202 with the meetings state (`{ key, settings, sync, runs, analysis }`; never the
+  Fathom key or a transcript) and returns at once; poll `GET /api/meetings/status` until `sync.running` is false.
+  409 when no working Fathom key or Fathom email is saved. Analysis still follows the consent rules above.
+
 ## Agent desk retired
 
 DAVE no longer runs agents. Removed: the runtime (`src/agents/{service,acp,process,workspace,runtime-lock}.ts`,
