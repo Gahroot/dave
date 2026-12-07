@@ -18,6 +18,11 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_GRACE: Duration = Duration::from_secs(8);
 const LOG_CAP: u64 = 5 * 1024 * 1024;
 const PASSTHROUGH_ENV: [&str; 3] = ["PCC_HOME", "PCC_MOBILE_PORT", "DAVE_AGENT_COMMAND"];
+/// Port probed for an already-running DAVE (the login service, `docs/service.md`).
+/// Tests never probe the real 4317; they call `attach` with an ephemeral port.
+const ATTACH_PORT: Option<u16> = if cfg!(test) { None } else { Some(PREFERRED_PORT) };
+const ATTACH_POLL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
+const ATTACH_MISSES: u32 = 5;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "phase", rename_all = "camelCase")]
@@ -84,6 +89,10 @@ impl Supervisor {
     /// server becomes healthy or fails (early exit, timeout, later crash).
     pub fn start(&self, notify: impl Fn(Event) + Send + 'static) {
         self.stop();
+        if let Some(port) = ATTACH_PORT.filter(|&p| serves_app_home(p, &app_home())) {
+            self.attach(port, notify);
+            return;
+        }
         let port = pick_port();
         let generation = {
             let mut g = self.lock();
@@ -292,4 +301,170 @@ fn log_tail(path: &Path, from: u64, lines: usize) -> String {
     let _ = f.take(LOG_CAP).read_to_string(&mut s);
     let all: Vec<&str> = s.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+impl Supervisor {
+    /// Uses a healthy DAVE server that someone else runs (the login service)
+    /// instead of spawning a second one. Nothing is owned, so `stop` (quit)
+    /// never signals it. If it stops answering, the window shows the error
+    /// page; Retry attaches again or starts the app's own server.
+    pub fn attach(&self, port: u16, notify: impl Fn(Event) + Send + 'static) {
+        let generation = {
+            let mut g = self.lock();
+            g.generation += 1;
+            g.child = None;
+            g.port = port;
+            g.status = Status::Running { port, url: server_url(port) };
+            g.generation
+        };
+        notify(Event::Healthy(port));
+        let this = self.clone();
+        std::thread::spawn(move || {
+            let mut misses = 0;
+            loop {
+                std::thread::sleep(ATTACH_POLL);
+                if this.lock().generation != generation {
+                    return;
+                }
+                misses = if health_ok(port) { 0 } else { misses + 1 };
+                if misses < ATTACH_MISSES {
+                    continue;
+                }
+                {
+                    let mut g = this.lock();
+                    if g.generation != generation {
+                        return;
+                    }
+                    let log = service_log_path();
+                    g.status = Status::Failed {
+                        message: format!("The DAVE service on port {port} stopped answering."),
+                        log_tail: log_tail(&log, std::fs::metadata(&log).map(|m| m.len().saturating_sub(64 * 1024)).unwrap_or(0), 40),
+                        log_path: log.display().to_string(),
+                        crashed: true,
+                    };
+                }
+                notify(Event::Failed);
+                return;
+            }
+        });
+    }
+}
+
+/// The server's app home, resolved like `sourcePaths()` (src/shared/paths.ts).
+fn app_home() -> PathBuf {
+    match std::env::var_os("PCC_HOME") {
+        Some(home) => PathBuf::from(home),
+        None => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".portfolio-command-center"),
+    }
+}
+
+/// Where the login service writes its output (`scripts/service.ts`).
+fn service_log_path() -> PathBuf {
+    app_home().join("logs/server.log")
+}
+
+/// True when a DAVE server answers `GET /api/health` on this loopback port
+/// with `ok: true` and the same app home, i.e. it is safe to share.
+fn serves_app_home(port: u16, home: &Path) -> bool {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut raw = Vec::new();
+    let _ = s.take(16 * 1024).read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+    if !(head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")) {
+        return false;
+    }
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(body.trim()) else { return false };
+    json["ok"] == serde_json::Value::Bool(true) && json["appHome"].as_str().is_some_and(|h| Path::new(h) == home)
+}
+
+#[cfg(test)]
+mod attach_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+
+    /// A fake `/api/health` on an ephemeral loopback port (never 4317).
+    fn fake_health(status: &'static str, body: String) -> (u16, Arc<AtomicBool>) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let down = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&down);
+        std::thread::spawn(move || loop {
+            if flag.load(Ordering::SeqCst) {
+                return; // dropping the listener refuses further connections
+            }
+            match listener.accept() {
+                Ok((mut s, _)) => {
+                    let _ = s.set_nonblocking(false);
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        });
+        (port, down)
+    }
+
+    fn health_body(home: &str) -> String {
+        serde_json::json!({ "ok": true, "appHome": home }).to_string()
+    }
+
+    #[test]
+    fn shares_only_a_healthy_server_with_the_same_app_home() {
+        let (port, _down) = fake_health("200 OK", health_body("/Users/me/.portfolio-command-center"));
+        assert!(serves_app_home(port, Path::new("/Users/me/.portfolio-command-center")));
+        assert!(serves_app_home(port, Path::new("/Users/me/.portfolio-command-center/")));
+        assert!(!serves_app_home(port, Path::new("/Users/other/.portfolio-command-center")));
+        let (bad, _d2) = fake_health("500 Internal Server Error", health_body("/Users/me/.portfolio-command-center"));
+        assert!(!serves_app_home(bad, Path::new("/Users/me/.portfolio-command-center")));
+        let (not_ok, _d3) = fake_health("200 OK", r#"{"ok":false,"appHome":"/h"}"#.into());
+        assert!(!serves_app_home(not_ok, Path::new("/h")));
+        let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        assert!(!serves_app_home(closed, Path::new("/h")));
+        assert_eq!(ATTACH_PORT, None, "tests must never probe the real port");
+    }
+
+    #[test]
+    fn attaching_never_stops_the_shared_server_and_reports_when_it_goes_away() {
+        let (port, down) = fake_health("200 OK", health_body("/h"));
+        let sup = Supervisor::new(std::env::temp_dir().join("dave-attach-none"));
+        let (tx, rx) = mpsc::channel();
+        sup.attach(port, move |e| {
+            let _ = tx.send(match e {
+                Event::Healthy(p) => Some(p),
+                Event::Failed => None,
+            });
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Some(port)));
+        assert!(matches!(sup.status(), Status::Running { port: p, .. } if p == port));
+        assert_eq!(sup.port(), port);
+        // Quit while attached: nothing is signalled, the shared server keeps answering.
+        sup.stop();
+        assert!(serves_app_home(port, Path::new("/h")));
+        // Re-attach, then the shared server disappears: the window is told.
+        let (tx, rx) = mpsc::channel();
+        sup.attach(port, move |e| {
+            let _ = tx.send(matches!(e, Event::Healthy(_)));
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+        down.store(true, Ordering::SeqCst);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(false));
+        let Status::Failed { message, crashed, .. } = sup.status() else { panic!("not failed") };
+        assert!(message.contains("stopped answering"), "{message}");
+        assert!(crashed);
+    }
 }

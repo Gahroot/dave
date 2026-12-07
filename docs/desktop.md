@@ -44,6 +44,11 @@ under `bundle/macos/`, and build again. The `.app` is complete either way.
 
 ## What happens at launch
 
+0. If a healthy DAVE server already answers `GET /api/health` on 4317 with
+   the same app home (the login service, `service.md`), the window attaches
+   to it and skips steps 1–4. Quitting never stops that server; if it stops
+   answering (about 10 s), the window shows the error page and **Retry**
+   attaches again or starts the app's own server.
 1. Port: 4317 if free, otherwise a free loopback port chosen by the OS. A
    browser can use the same server at that address while the app is open.
 2. The shell starts `Contents/MacOS/node --experimental-strip-types
