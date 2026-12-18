@@ -4,7 +4,7 @@ import type { DatedCommit } from '../adapters/git.ts';
 import { retainedTasks } from '../model/task-policy.ts';
 import { PlanningFailure, type PlanningInference } from '../providers/openai.ts';
 import type { PortfolioProject } from '../shared/types.ts';
-import { MEETING_MODEL } from './extract.ts';
+import { modelSettings } from '../providers/model-settings.ts';
 import type { MeetingStore } from './store.ts';
 
 export const FOLLOWUP_INTERVAL_MS = 6 * 60 * 60_000;
@@ -147,7 +147,7 @@ export function createFollowup(deps: FollowupDeps) {
       let raw: string;
       try {
         raw = await deps.infer({
-          model: MEETING_MODEL, operationId: `meeting-followup-${randomUUID()}`, system: SYSTEM, user: payload,
+          model: modelSettings(deps.db).get().meetings, operationId: `meeting-followup-${randomUUID()}`, system: SYSTEM, user: payload,
           signal, maxOutputBytes: MAX_OUTPUT_BYTES, cacheKey: FOLLOWUP_CACHE_KEY,
         });
       } catch (error) {

@@ -40,7 +40,26 @@ async function call<T>(method: "GET" | "POST", url: string, body?: unknown, sign
 
 const id = (value: string) => encodeURIComponent(value);
 
-export type AskSendBody = { text: string; mode?: AskMode; filter?: AskFilter; reconcile?: boolean };
+export type AskSendBody = { text: string; mode?: AskMode; filter?: AskFilter; reconcile?: boolean; attachments?: string[] };
+export type AskUploaded = { id: string; name: string; kind: string; pages: number | null; textState: string };
+
+/** Puts a file in DAVE's document store (the same one Talk to DAVE uses). The bytes never leave the Mac here. */
+async function upload(file: File, signal?: AbortSignal): Promise<AskUploaded> {
+  const timeout = AbortSignal.timeout(120_000);
+  let response: Response;
+  try {
+    response = await fetch("/api/files", { method: "POST", mode: "same-origin", credentials: "same-origin", cache: "no-store", body: file,
+      headers: { "x-dave-csrf": await token(), "content-type": "application/octet-stream", "x-dave-filename": encodeURIComponent(file.name || "file") },
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new AskRequestError(timeout.aborted ? "The upload took too long. Try again." : "Could not reach DAVE. Try again.", 0);
+  }
+  if (response.status === 415) throw new AskRequestError("DAVE reads PDF, Word (.docx), text, Markdown, CSV, HTML, RTF and images.", 415);
+  if (response.status === 413) throw new AskRequestError("That file is too large (25 MB at most).", 413);
+  if (!response.ok) throw await errorOf(response);
+  return (await response.json() as { document: AskUploaded }).document;
+}
 
 /**
  * Streams an answer. Resolves when the stream ends; rejects on network/HTTP failure.
@@ -84,6 +103,7 @@ export const askApi = {
   status: (signal?: AbortSignal) => call<AskLibraryStatus>("GET", "/api/ask/status", undefined, signal),
   facets: (signal?: AbortSignal) => call<AskFacets>("GET", "/api/ask/facets", undefined, signal),
   people: (q: string, limit = 8, signal?: AbortSignal) => call<{ people: AskPerson[] }>("GET", `/api/ask/people?${new URLSearchParams({ q: q.slice(0, 100), limit: String(limit) })}`, undefined, signal),
+  meetings: (q: string, limit = 20, signal?: AbortSignal) => call<{ meetings: AskMeetingRef[] }>("GET", `/api/ask/meetings?${new URLSearchParams({ q: q.slice(0, 100), limit: String(limit) })}`, undefined, signal),
   scope: (filter: AskFilter, signal?: AbortSignal) => call<AskScope>("POST", "/api/ask/scope", { filter }, signal),
   threads: (signal?: AbortSignal) => call<{ threads: AskThreadSummary[] }>("GET", "/api/ask/threads", undefined, signal),
   createThread: (body: { title?: string; filter?: AskFilter }) => call<AskThread>("POST", "/api/ask/threads", body),
@@ -91,6 +111,7 @@ export const askApi = {
   updateThread: (threadId: string, body: { title?: string; filter?: AskFilter; pinned?: boolean }) => call<AskThreadSummary>("POST", `/api/ask/threads/${id(threadId)}`, body),
   deleteThread: (threadId: string) => call<{ ok: true }>("POST", `/api/ask/threads/${id(threadId)}/delete`),
   send: stream,
+  upload,
   cancel: (threadId: string) => call<{ ok: true }>("POST", `/api/ask/threads/${id(threadId)}/cancel`),
   collections: (signal?: AbortSignal) => call<{ collections: AskCollection[] }>("GET", "/api/ask/collections", undefined, signal),
   createCollection: (body: { name: string; description?: string; filter?: AskFilter; recordingIds?: string[] }) => call<AskCollection>("POST", "/api/ask/collections", body),

@@ -311,8 +311,34 @@ export type ProjectFocusRow = {
   priority: number | null;
 };
 
+/** PEW's polling projection. No evidence text or source identifiers. */
+export type Attention = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  kind: "overdue" | "due_soon" | "decision" | "follow_up";
+  dueAt?: string;
+  nextCheckAt?: string;
+};
+
+/** Includes quiet watches. Codes only, even when the source was a private meeting. */
+export type AttentionCheck = {
+  id: string;
+  projectId: string;
+  owner: Owner;
+  evidence: EvidenceState;
+  reviewBy?: string;
+  nextCheckAt: string;
+  dueAt?: string;
+  reasons: ("past_due" | "review_window" | "blocked" | "work_unverified" | "proof_outdated" | "verified_not_closed" | "check_due" | "date_unknown" | "looks_done" | "pending_proposal")[];
+  decisions: (ProposalKind | "review_suggestion" | "confirm_delivery" | "recheck_work")[];
+};
+
+export type AttentionState = { attention: Attention[]; attentionPlan: AttentionCheck[] };
+
 /** GET /api/intel/focus: everything the home screen needs (R6). */
-export type FocusState = {
+export type FocusState = AttentionState & {
+  daily?: import("./daily.ts").Daily;
   generatedAt: string;
   /** Top next action across all projects, null when nothing is known yet. */
   top: Objective | null;
@@ -330,6 +356,7 @@ export type FocusState = {
 
 /** GET /api/intel/projects/:id */
 export type ProjectIntel = {
+  daily?: import("./daily.ts").Daily;
   projectId: string;
   projectName: string;
   outcome: ProjectOutcome | null;

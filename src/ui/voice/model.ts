@@ -101,6 +101,11 @@ export function sharedNote(document: DocumentMeta, imageSent: boolean): string {
   return `[Shared] The user shared ${quote(document.name)} (${parts}). Document id: ${document.id}.${project}${image} Acknowledge it briefly and offer to read it.`;
 }
 
+/** What the user says when they press "Ask DAVE about it" on a shared file. */
+export function askAboutText(document: Pick<DocumentMeta, "name" | "id">): string {
+  return `Please read the document "${document.name}" (id ${document.id}) I shared and tell me what matters in it.`;
+}
+
 /** Sent once a shared document's background text extraction settles; null while it is still pending. */
 export function documentTextNote(document: DocumentMeta): string | null {
   if (document.textState === "pending") return null;

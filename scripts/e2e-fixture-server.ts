@@ -100,6 +100,10 @@ async function main(): Promise<void> {
     voice: { fetch: offline },
     startWorkWatcher: process.env.DAVE_FIXTURE_WATCH === "1",
   });
+  if (process.env.EZ_WORKBENCH_SANDBOX_KEY && process.env.NODE_ENV !== 'production') {
+    const { registerWorkbench } = await import('../src/ez-workbench/actions.ts');
+    registerWorkbench(app,origin);
+  }
   await app.listen({ port, host: "127.0.0.1" });
 
   const headers = { origin, host: `127.0.0.1:${port}` };

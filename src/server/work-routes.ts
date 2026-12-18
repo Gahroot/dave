@@ -26,6 +26,10 @@ function parseQuery(value: unknown): WorkQuery {
 
 /** Completion loop routes, under the guarded /api/intel prefix. Read-only except the GitHub switch and a manual poll. */
 export function registerWorkRoutes(app: FastifyInstance, work: WorkService): void {
+  let revision = 0;
+  const unsubscribe = work.onProgress(()=>{revision++;});
+  app.addHook('onClose',async()=>unsubscribe());
+  app.get('/api/intel/work/revision',async()=>({revision}));
   app.get("/api/intel/work/events", async (req) => ({ events: work.events(parseQuery(req.query)) }));
   app.get("/api/intel/work/progress", async (req) => ({ reports: work.progress(parseQuery(req.query)) }));
   app.get("/api/intel/work/settings", async () => work.settings());

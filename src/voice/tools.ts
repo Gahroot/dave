@@ -51,7 +51,9 @@ export const READ_TOOL_DEFS: readonly ToolDefinition[] = [
   def("whats_next", "DAVE's recommended next objectives, across the portfolio or for one project.", { project: PROJECT }),
   def("list_decisions", "Decisions waiting for the user (proposed changes to the plan).", { project: PROJECT }),
   def("inbox", "Open Inbox items that need the user."),
-  def("meeting_promises", "Open promises and asks from client meetings, in DAVE's own words.", { project: PROJECT }),
+  def("meeting_promises", "Open promises, asks and tentative ideas in DAVE's own words. To show the original passage on screen, repeat with showEvidenceFor set to an exact itemId. Never read a quote aloud.", {
+    project: PROJECT, showEvidenceFor: str("Item id from meeting_promises. Only when asked to show the source."),
+  }),
   def("recent_changes", "What changed recently in DAVE's records and why the recommendation moved.", { project: PROJECT }),
   def("diagnostics", "Health of DAVE's sources (meetings, git scan, delivery plans)."),
   def("list_documents", "Files the user shared with DAVE.", { project: PROJECT }),
@@ -342,7 +344,7 @@ export function createToolExecutor(deps: ToolDeps) {
         return { projectId: r.projectId, name: sp(r.projectName, 60), finishLine: r.outcome ? sp(r.outcome, 200) : null, paidWhen: d.paidWhen ? sp(d.paidWhen, 160) : null, priority: d.priority,
           behindScore: r.delivery.behind?.score ?? null, percentDone: r.delivery.percentDone, nextMove: r.nextMove ? sp(r.nextMove, 160) : null };
       });
-      return read({ note: "This order is DAVE's recommendation.", projects, decisionsWaiting: f.decisions.length, noFinishLine: f.projects.filter((r) => !r.outcome).map((r) => sp(r.projectName, 60)) }, "DAVE's read of the portfolio", "violet");
+      return read({ note: "This is the delivery order. Use whats_next for the daily priority.", projects, decisionsWaiting: f.decisions.length, noFinishLine: f.projects.filter((r) => !r.outcome).map((r) => sp(r.projectName, 60)) }, "DAVE's read of the portfolio", "violet");
     },
     alignment_check: (a, ctx) => {
       const p = projectOf(a, ctx, "project", false);
@@ -363,7 +365,7 @@ export function createToolExecutor(deps: ToolDeps) {
         paidWhen: pi.direction.paidWhen ? sp(pi.direction.paidWhen, 200) : null, priority: pi.direction.priority,
         mattersMostNow: pi.direction.focusItemIds.map((id) => sp(titles.get(id) ?? "", 120)).filter(Boolean),
         progress: { percentDone: pi.plan.progress.percentDone, step: pi.plan.progress.currentStep, targetDate: pi.plan.progress.targetDate, behindScore: pi.plan.progress.behind?.score ?? null, waitingOnClient: pi.plan.progress.waitingOnClient },
-        davesPick: pi.objective ? { objective: sp(pi.objective.objective, 200), whyNow: sp(pi.objective.whyNow, 200) } : null,
+        davesPick: pi.daily ? (pi.daily.lead ? {objective:sp(pi.daily.lead.action,300),whyNow:sp(pi.daily.lead.why,300)} : null) : pi.objective ? { objective: sp(pi.objective.objective, 200), whyNow: sp(pi.objective.whyNow, 200) } : null,
         yourMoves: pi.plan.moves.slice(0, 3).map((m) => sp(m.title, 160)),
         openItems: open.map((i) => ({ itemId: i.id, title: sp(i.title, 160), kind: i.kind, status: i.status, lane: i.lane, owner: i.owner, dueDate: i.dueDate })),
         readyTasks: pi.plan.ready.length,
@@ -371,6 +373,13 @@ export function createToolExecutor(deps: ToolDeps) {
     },
     whats_next: (a, ctx) => {
       const p = projectOf(a, ctx, "project", false);
+      const today = (p ? intel.projectIntel(p.id) : intel.focus()).daily;
+      if (today) {
+        const picks = today.lead ? [today.lead, ...today.urgent.slice(0,2)] : [];
+        return read({note: today.lead ? "Lead with the first action. Others are time-sensitive alternatives." : today.coverage.length ? "Nothing confirmed; coverage incomplete." : "Nothing needs you now.",
+          coverage:today.coverage.map(t => sp(t,120)), comparison:sp(today.comparison,300),
+          next:picks.map(b => ({projectId:b.projectId,project:sp(b.projectName,60),objective:sp(b.action,300),whyNow:sp(b.why,300)}))}, "What's next", "violet");
+      }
       if (p) {
         const pi = intel.projectIntel(p.id);
         const objs = [pi.objective, ...pi.otherActions].filter((o) => o !== null).slice(0, 3);
@@ -391,9 +400,21 @@ export function createToolExecutor(deps: ToolDeps) {
     },
     meeting_promises: (a, ctx) => {
       const p = projectOf(a, ctx, "project", false);
-      const items = deps.meetings.items({ kinds: ["commitment", "suggestion"], statuses: ["open", "planned", "looks_done"] }).filter((i) => !p || i.projectId === p.id).slice(0, 10);
-      // DAVE's own wording only (text), never the quote.
-      return read({ items: items.map((i) => ({ itemId: i.id, kind: i.kind === "commitment" ? "promise" : "ask", project: i.projectName ? sp(i.projectName, 60) : null, text: sp(i.text, 200), dueDate: i.dueDate, status: i.status })) }, "Meeting promises");
+      const source = text(a, "showEvidenceFor", 64);
+      const items = deps.meetings.items({ kinds: ["commitment", "suggestion", "pain_point"], statuses: ["open", "planned", "looks_done"] })
+        .filter((i) => !p || i.projectId === p.id);
+      if (source) {
+        // Resolve only the exact live item, in scope. The phone loads the passage separately, not through voice.
+        const item = items.find((i) => i.id === source);
+        if (!item || !/^\d{1,20}$/.test(item.recordingId)) throw new Refusal("I couldn't find that source. Refresh the meeting list.");
+        return read({ showingSource: true, atSeconds: item.atSeconds }, "Meeting evidence", "gray",
+          { navigate: routeLink("meetings", { rec: item.recordingId }) });
+      }
+      return read({ items: items.slice(0, 10).map((i) => ({
+        itemId: i.id, kind: i.strength === "tentative" ? "idea" : i.kind === "commitment" ? "promise" : "ask",
+        project: i.projectName ? sp(i.projectName, 60) : null, text: sp(i.text, 200), dueDate: i.dueDate, status: i.status,
+        speakerRole: i.speakerRole, meetingAt: sp(i.meetingAt, 32), atSeconds: i.atSeconds,
+      })) }, "Meeting promises");
     },
     recent_changes: (a, ctx) => {
       const p = projectOf(a, ctx, "project", false);
@@ -426,11 +447,17 @@ export function createToolExecutor(deps: ToolDeps) {
     prepare_ezcoder_tasks: (a, ctx) => {
       const p = projectOf(a, ctx);
       const pi = intel.projectIntel(p?.id ?? "");
+      if (pi.daily) {
+        const b=pi.daily.briefs.find(b=>b.actionable && b.move==='delegate' && b.prd);
+        if (!b?.prd) return read({copyCardShown:false,readyTasks:0,note:'No brief is ready for handoff. Check the current project recommendation.'},'No handoff ready');
+        const copy={label:`Project brief for ${pi.projectName}`,text:b.prd,projectId:pi.projectId,itemIds:b.activeIds};
+        return read({copyCardShown:true,readyTasks:1,say:'The project brief is on screen. Copying it does not start work or mark it sent.'},'Project brief','gray',{copy});
+      }
       const ready = pi.plan.ready;
       if (!ready.length) return read({ copyCardShown: false, readyTasks: 0, waiting: pi.plan.waiting.length }, `No ready tasks for ${pi.projectName}`);
       const copy = { label: `${ready.length} task${ready.length === 1 ? "" : "s"} for ${pi.projectName}`, text: ready.map((t) => t.text).join("\n\n---\n\n"), projectId: pi.projectId, itemIds: ready.map((t) => t.itemId) };
       // The task text stays in ui.copy (local UI only); briefs can contain client quotes.
-      return read({ copyCardShown: true, readyTasks: ready.length, titles: ready.slice(0, 5).map((t) => sp(t.build, 120)), say: "The tasks are on screen. Copying them marks them sent to EZcoder." }, `Tasks for ${pi.projectName}`, "gray", { copy });
+      return read({ copyCardShown: true, readyTasks: ready.length, titles: ready.slice(0, 5).map((t) => sp(t.build, 120)), say: "The tasks are on screen. Copying does not start work." }, `Tasks for ${pi.projectName}`, "gray", { copy });
     },
     refresh_everything: async () => {
       await deps.portfolio.refresh();

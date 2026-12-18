@@ -1,5 +1,6 @@
 import { stream, type StreamOptions, type StreamEvent } from "@prestyj/ai";
 import type { OpenAIAuth } from "./openai-auth.ts";
+import { isOpenAIModel } from "./models.ts";
 
 /** Delivery planning keeps its own stricter 64 KB checks; this ceiling protects every caller. */
 export const MAX_INPUT_BYTES = 400_000;
@@ -24,7 +25,7 @@ export class PlanningFailure extends Error {
 export function openAIInference(auth: Pick<OpenAIAuth, "getCredentials">,
   transport: (options: StreamOptions) => AsyncIterable<StreamEvent> & { response?: Promise<unknown> } = stream): PlanningInference {
   return async request => {
-    if (request.model !== "gpt-6-astra") throw new PlanningFailure("unsupported_model");
+    if (!isOpenAIModel(request.model)) throw new PlanningFailure("unsupported_model");
     // Checked before credentials or network: an oversized request never leaves the machine.
     if (Buffer.byteLength(request.system) + Buffer.byteLength(request.user) > MAX_INPUT_BYTES) throw new PlanningFailure("input_limit");
     const timeoutMs = Number.isFinite(request.timeoutMs) ? Math.min(Math.max(request.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;

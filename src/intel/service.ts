@@ -9,8 +9,11 @@ import type {
   DirectionApi, DirectionNote, DirectionPatch, ProjectDirection,
 } from "./types.ts";
 import { DIRECTION_NOTE_MAX_CHARS, LANES, PRIORITY_MAX, PRIORITY_MIN, READINESS_LEVELS } from "./types.ts";
+import { commitmentAttention } from "./attention.ts";
 import { directionStore } from "./direction-store.ts";
-import { intelStore, itemId, type IntelStore, type StoredOutcome } from "./store.ts";
+import { daily, type DailyBrief } from './daily.ts';
+import { readBriefs, coverage } from './daily-store.ts';
+import { hash, intelStore, itemId, type IntelStore, type StoredOutcome } from "./store.ts";
 import { reconcileProject, type IntelModelHook, type ReconcileInput, type ReconcileReport } from "./reconcile.ts";
 import { deriveStage, projectOutcome, readinessWithSteps } from "./outcome.ts";
 import { computeGaps, prioritizeAll, type PrioritizeProject, type ProjectObjectives } from "./prioritize.ts";
@@ -46,6 +49,7 @@ export type IntelServiceOptions = {
   /** Called after rejecting a "Confirm commitment" decision, with its meeting item ids. Failures are ignored. */
   onCommitmentRejected?: (meetingItemIds: string[]) => void;
   /** Linked work events for one project (the work watcher). Read during gather; failures mean "none". */
+  play?: () => import("../work/play-evidence.ts").PlayEvidence[];
   workEvidence?: (projectId: string) => WorkEvidence[];
   /**
    * Called inside the same transaction, right after the objectives are recorded, whenever DAVE re-ranks (reconcile,
@@ -263,12 +267,25 @@ export function intelService(db: Db, options: IntelServiceOptions) {
 
   const day = (): string => now().toISOString().slice(0, 10);
 
+  function currentBriefs(inp: PrioritizeProject, choices: ProjectObjectives | undefined): DailyBrief[] {
+    const proposals = store.proposals(inp.projectId).filter(q=>q.status==='pending');
+    if (!inp.items.length && !proposals.length) return [];
+    const direction = directions.get(inp.projectId);
+    return readBriefs(db, {proposals,projectId:inp.projectId, projectName:inp.projectName, items:inp.items,
+      objectives: choices ? [...(choices.objective ? [choices.objective] : []), ...choices.others] : [],
+      meetings:meetings.items({projectId:inp.projectId,limit:5000}), now:now(), tasks:findProject(inp.projectId)?.tasks,
+      focus:direction?.focusItemIds, priority:direction?.priority, targetDate:store.outcome(inp.projectId)?.targetDate,
+      play:options.play?.()});
+  }
+
   function focus(): FocusState {
     const sources = sourceHealth();
     const { inputs, byProject, queue } = compute(sources);
     const pending = store.pendingProposals();
     const decisions = [...pending].sort(proposalOrder);
-    const rows: ProjectFocusRow[] = inputs.map((inp): ProjectFocusRow => {
+    const hidden = new Set(snapshot().value?.hidden.map(p => p.id));
+    const allBriefs: DailyBrief[] = [];
+    const rows: ProjectFocusRow[] = inputs.filter(p => !hidden.has(p.projectId)).map((inp): ProjectFocusRow => {
       const items = inp.items;
       const plan = deliveryPlan(deliveryInput(inp.projectId, items, pending.filter((x) => x.projectId === inp.projectId)));
       const outcome = projectOutcome(store, inp.projectId, items, !!findProject(inp.projectId)?.activity.lastCommitAt);
@@ -278,6 +295,8 @@ export function intelService(db: Db, options: IntelServiceOptions) {
       const next = items.filter((i) => i.kind === "commitment" && (i.status === "open" || i.status === "in_progress") && i.dueDate).sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? "") || a.id.localeCompare(b.id))[0];
       const rec = store.reconciled(inp.projectId);
       const dir = directions.get(inp.projectId);
+      const briefs = currentBriefs(inp,byProject.get(inp.projectId));
+      allBriefs.push(...briefs);
       return {
         projectId: inp.projectId, projectName: inp.projectName, stage: inp.stage, outcome: outcome?.desiredOutcome ?? null, outcomeBasis: outcome?.basis ?? null,
         objective: byProject.get(inp.projectId)?.objective ?? null, readinessReached: top,
@@ -289,17 +308,20 @@ export function intelService(db: Db, options: IntelServiceOptions) {
         },
         nextCommitment: next?.dueDate ? { title: next.title, dueDate: next.dueDate } : null,
         freshness: freshnessOf(inp.projectId, sources), lastReconciledAt: rec?.at ?? null,
-        delivery: plan.progress, nextMove: nextMoveText(plan),
+        delivery: plan.progress, nextMove: briefs[0]?.action ?? nextMoveText(plan),
         paidWhen: dir?.paidWhen ?? null, priority: dir?.priority ?? null,
       };
     }).filter((r) => r.objective || r.counts.requirements || r.counts.milestonesTotal || r.counts.pendingProposals || r.outcome || r.lastReconciledAt)
       .sort((a, b) => (queue.findIndex((o) => o.projectId === a.projectId) + 1 || 9999) - (queue.findIndex((o) => o.projectId === b.projectId) + 1 || 9999) || a.projectName.localeCompare(b.projectName) || a.projectId.localeCompare(b.projectId));
-    const horizon = new Date(now().getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
+    const at = now();
+    const horizon = new Date(at.getTime() + 14 * 86_400_000).toISOString().slice(0, 10);
     const names = new Map(inputs.map((i) => [i.projectId, i.projectName]));
     const all = inputs.flatMap((i) => i.items);
     const recs = store.allReconciled().map((r) => r.at).sort();
     return {
-      generatedAt: now().toISOString(), top: queue[0] ?? null, queue, projects: rows, decisions,
+      daily: daily(allBriefs,coverage(db,at,sources)),
+      generatedAt: at.toISOString(), top: queue[0] ?? null, queue, projects: rows, decisions,
+      ...commitmentAttention(db, at, all, pending, names, new Set(snapshot().value?.hidden.map((p) => p.id))),
       external: {
         blockers: all.filter((i) => i.kind === "blocker" && (i.status === "open" || i.status === "in_progress") && (i.owner === "client" || i.owner === "third_party"))
           .sort((a, b) => a.projectId.localeCompare(b.projectId) || a.id.localeCompare(b.id))
@@ -321,11 +343,50 @@ export function intelService(db: Db, options: IntelServiceOptions) {
     const proposals = store.proposals(id);
     const plan: DeliveryPlan = deliveryPlan(deliveryInput(id, inp.items, proposals.filter((x) => x.status === "pending")));
     return {
-      projectId: id, projectName: inp.projectName, outcome, items: inp.items, objective: objectives.objective, otherActions: objectives.others, plan,
+      projectId: id, projectName: inp.projectName, daily: daily(currentBriefs(inp,objectives),coverage(db,now(),sources)), outcome, items: inp.items, objective: objectives.objective, otherActions: objectives.others, plan,
       proposals: proposals.sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)),
       history: store.changes(id, 50), gaps: computeGaps(inp), freshness: freshnessOf(id, sources), lastReconciledAt: store.reconciled(id)?.at ?? null,
       direction: readDirection(id, inp.items),
     };
+  }
+
+  /** One explicit owner decision per deliverable, never per checkbox. Revalidate under the write lock. */
+  function fileBrief(projectId: string, revision: string, op: 'combine'|'split'|'handed'|'return'|'verify'|'recall', value?: string): ProjectIntel {
+    const at = now().toISOString();
+    store.tx(() => {
+      const pi = projectIntel(projectId);
+      const briefs = pi.daily?.briefs ?? [];
+      const b = briefs.find(x => x.revision === revision);
+      if (!b) throw new IntelError('conflict','This brief has changed. Refresh and review the new version.');
+      const other = briefs.find(x => x.revision === value);
+      if (op === 'combine' && (!other?.prd || !b.prd || b === other)) throw new IntelError('invalid','Choose two deliverables in the same project.');
+      if (op === 'handed' && (b.move !== 'delegate' || !b.actionable)) throw new IntelError('conflict','This brief is not ready for delegation.');
+      if (op === 'return' && (!value?.trim() || value.length > 1000)) throw new IntelError('invalid','Describe only the remaining gap.');
+      const ids = op === 'combine' ? [...b.itemIds,...other!.itemIds] : op === 'split' ? b.itemIds : b.activeIds;
+      const items = pi.items.filter(i => ids.includes(i.id));
+      if (!ids.length || items.length !== ids.length || items.length > 500) throw new IntelError('invalid','Invalid scope.');
+      const batch = hash(projectId,...ids.sort());
+      if (op === 'combine') {
+        const sources = new Set(items.flatMap(i => i.provenance.filter(r => r.sourceKind === 'meeting').map(r => r.sourceId)));
+        const orgs = new Set(meetings.items({projectId,limit:5000}).filter(m => sources.has(m.id)).map(m => [...m.companies].sort().join('|').toLowerCase()));
+        if (orgs.size > 1) throw new IntelError('invalid','Keep separate clients apart.');
+      }
+      for (const i of items) {
+        db.prepare('INSERT INTO brief_filing(item_id) VALUES (?) ON CONFLICT DO NOTHING').run(i.id);
+        if (op === 'combine' || op === 'split') db.prepare('UPDATE brief_filing SET batch=? WHERE item_id=?').run(op === 'split' ? i.id : batch,i.id);
+        else if (op === 'handed' || op === 'recall') {
+          db.prepare('UPDATE brief_filing SET handed=? WHERE item_id=?').run(op === 'handed' ? at : null,i.id);
+          store.updateItem({...i,sentAt:op === 'handed' ? at : null,updatedAt:at});
+        } else {
+          db.prepare('UPDATE brief_filing SET handed=NULL, reviewed=?, gap=? WHERE item_id=?').run(at,op === 'return' ? value!.trim() : null,i.id);
+          if (op === 'verify') store.updateItem({...i,verifiedAt:at,evidenceState:'verified',status:'done',basis:'confirmed',readinessReached:i.readinessReached ?? 'code_complete',updatedAt:at});
+          else store.updateItem({...i,verifiedAt:null,evidenceState:'not_implemented',status:'open',sentAt:null,basis:'confirmed',reopenCount:i.reopenCount+1,updatedAt:at});
+        }
+      }
+      store.addChange({projectId,kind:'human_edit',summary:`Brief: ${op} — ${b.goal}`,itemId:null,sources:['human']},at);
+    });
+    refresh(projectId,'brief decision');
+    return projectIntel(projectId);
   }
 
   // ---- human control -------------------------------------------------------------------------------------
@@ -746,7 +807,7 @@ export function intelService(db: Db, options: IntelServiceOptions) {
   function close(): void { if (timer) { clearInterval(timer); timer = null; } }
 
   return {
-    store, reconcile, reconcileSync, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectives, portfolioProjects, objectiveExists, knownProject, startScheduler, close, sourceHealth, gather,
+    store, reconcile, reconcileSync, fileBrief, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectives, portfolioProjects, objectiveExists, knownProject, startScheduler, close, sourceHealth, gather,
     deliveryInput, setSchedule, setStep, markDemo, markSent, verifyItem, reopenItem, addFinishLineItems,
     ...directionApi,
   };

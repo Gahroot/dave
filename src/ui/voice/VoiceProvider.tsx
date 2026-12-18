@@ -3,10 +3,10 @@ import type { FocusState } from "../../intel/types.ts";
 import { intelApi } from "../intel-api.ts";
 import { triageApi } from "../triage-api.ts";
 import type { DaveLevels } from "../mascot/types.ts";
-import { DATA_CHANGED_EVENT, LIMITS, type DataChangedDetail, type EndReason, type StartSessionResponse, type ApprovalVia, type ToolCallResponse, type VoiceMode, type VoiceSettings, type VoiceStatus, type VoiceTheme } from "../../voice/types.ts";
+import { DATA_CHANGED_EVENT, LIMITS, type DataChangedDetail, type DocumentMeta, type EndReason, type StartSessionResponse, type ApprovalVia, type ToolCallResponse, type VoiceMode, type VoiceSettings, type VoiceStatus, type VoiceTheme } from "../../voice/types.ts";
 import { voiceApi, VoiceRequestError } from "./api.ts";
 import { INITIAL_VOICE_STATE, isActive, phaseAnnouncement, voiceReducer, type VoiceState } from "./machine.ts";
-import { appendCard, appendLine, approvalAnnouncement, approvalNote, cardsFromToolResponse, confirmNote, openConfirmIds, UNDO_NOTE, undoState, USER_WORDS_WAIT_MS, contextNote, documentTextNote, downscalePlan, focusChips, focusUpdateNote, imageSendable, isTypingTarget, matchShortcut, pageContext, sharedNote, transcriptOf, updateCard, type FocusChips, type TimelineEntry, type VoiceCard } from "./model.ts";
+import { appendCard, appendLine, approvalAnnouncement, approvalNote, askAboutText, cardsFromToolResponse, confirmNote, openConfirmIds, UNDO_NOTE, undoState, USER_WORDS_WAIT_MS, contextNote, documentTextNote, downscalePlan, focusChips, focusUpdateNote, imageSendable, isTypingTarget, matchShortcut, pageContext, sharedNote, transcriptOf, updateCard, type FocusChips, type TimelineEntry, type VoiceCard } from "./model.ts";
 import { createRealtimeSession, type RealtimeSession } from "./realtime-session.ts";
 import { playChime } from "./sounds.ts";
 import { browserTransportDeps, connectTransport, TransportError, type Transport } from "./transport.ts";
@@ -67,7 +67,11 @@ type Live = {
   /** Speech stopped but its transcript has not arrived yet; waiters resume when it does. */
   transcriptPending: boolean;
   transcriptWaiters: (() => void)[];
+  /** The realtime session accepted its setup: text and images sent now reach the model. */
+  ready: boolean;
 };
+/** A file shared while no conversation was ready; DAVE is told about it as soon as one is. */
+type WaitingShare = { cardId: string; document: DocumentMeta; image: string | null; ask: boolean };
 function releaseWaiters(current: Live): void {
   current.transcriptPending = false;
   for (const resume of current.transcriptWaiters.splice(0)) resume();
@@ -118,6 +122,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const live = useRef<Live | null>(null);
   const unmounted = useRef(new AbortController());
   const entriesRef = useRef<TimelineEntry[]>([]);
+  const waiting = useRef<WaitingShare[]>([]);
   const focusRef = useRef<FocusState | null>(null);
   const lastSpeech = useRef(Date.now());
   const seq = useRef(0);
@@ -220,13 +225,43 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     });
   }, [addCard, mutate, nextId]);
 
+  /** Tells the model about one shared file: the image itself if any, a note, and the question if the user asked one. */
+  const deliverShare = useCallback((current: Live, share: WaitingShare) => {
+    if (share.image) current.session.sendImage(share.image);
+    current.session.notify(sharedNote(share.document, !!share.image));
+    // sharedNote already says the text is ready; only a failed read needs its own note.
+    const note = share.document.textState === "ready" ? null : documentTextNote(share.document);
+    if (note) current.session.notify(note);
+    if (share.image) mutate(e => updateCard(e, share.cardId, c => c.kind === "document" ? { ...c, imageSent: true } : c));
+    if (share.ask) {
+      const text = askAboutText(share.document);
+      current.lastUserWords = text.slice(-LIMITS.userWordsChars);
+      current.session.sendText(text);
+      addLine("user", text);
+    }
+  }, [addLine, mutate]);
+
+  /** Once a call is ready: everything shared before it, with its latest text state. */
+  const flushShares = useCallback((current: Live) => {
+    const shares = waiting.current;
+    waiting.current = [];
+    for (const share of shares) {
+      void voiceApi.document(share.document.id).catch(() => share.document).then(doc => {
+        if (live.current !== current) { waiting.current = [...waiting.current, share]; return; }
+        deliverShare(current, { ...share, document: doc });
+      });
+    }
+  }, [deliverShare]);
+
   const start = useCallback(() => {
     if (live.current) return;
     const deps = browserTransportDeps();
     if (!deps) { setError({ message: "This browser cannot do voice (no microphone or WebRTC support).", connect: false }); dispatch({ type: "start" }); dispatch({ type: "fail", code: "unsupported", message: "Voice is not supported here." }); return; }
     setError(null);
     setCaption({ user: "", assistant: "" });
-    mutate(() => []);
+    // Files shared before pressing Talk stay on screen: DAVE hears about them once the call is ready.
+    const keep = new Set(waiting.current.map(w => w.cardId));
+    mutate(e => e.filter(x => x.kind === "card" && keep.has(x.card.id)));
     dispatch({ type: "start" });
     const abort = new AbortController();
     const context = pageContext(window.location.hash);
@@ -249,13 +284,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       };
       const current: Live = {
         sessionId: started.sessionId, mode: started.mode, abort, transport: null, endAfterSpeech: false, modelSpeaking: false,
-        lastUserWords: "", transcriptPending: false, transcriptWaiters: [],
+        lastUserWords: "", transcriptPending: false, transcriptWaiters: [], ready: false,
         session: createRealtimeSession(channel, {
           session: started.session, greeting: started.greeting,
           events: {
             onReady: () => {
               if (live.current !== current) return;
               dispatch({ type: "ready" }); lastSpeech.current = Date.now(); playChime("start", sounds());
+              current.ready = true;
+              flushShares(current);
             },
             onFunctionCall: call => { if (live.current === current) runTool(current, call.callId, call.name, call.args); },
             onCaption: (role, text) => setCaption(c => ({ ...c, [role]: text })),
@@ -304,7 +341,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setMuted(false);
       setLevels(transportRef.levels);
     })();
-  }, [addLine, applyApproval, end, fail, mutate, runTool]);
+  }, [addLine, applyApproval, end, fail, flushShares, mutate, runTool]);
 
   // Unmount: hang up.
   // Re-armed on every mount, so StrictMode's simulated unmount cannot leave it aborted.
@@ -424,10 +461,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           const { document: doc } = await voiceApi.upload(file, projectId);
           const image = await imageDataUrl(file);
           const current = live.current;
-          if (current && image) current.session.sendImage(image);
           const cardId = `doc:${doc.id}:${nextId()}`;
-          addCard({ kind: "document", id: cardId, document: doc, imageSent: !!(current && image) });
-          current?.session.notify(sharedNote(doc, !!(current && image)));
+          const now = !!current?.ready;
+          addCard({ kind: "document", id: cardId, document: doc, imageSent: now && !!image });
+          if (current && now) deliverShare(current, { cardId, document: doc, image, ask: false });
+          else waiting.current = [...waiting.current.filter(w => w.document.id !== doc.id), { cardId, document: doc, image, ask: false }].slice(-8);
           window.dispatchEvent(new CustomEvent<DataChangedDetail>(DATA_CHANGED_EVENT, { detail: { scopes: ["documents"] } }));
           // Text is read in the background on the server: follow it until it settles, then update the card and tell DAVE.
           if (doc.textState === "pending") {
@@ -491,19 +529,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const card = findCard(cardId);
     if (card?.kind !== "copy") return;
     void navigator.clipboard.writeText(card.copy.text)
-      .then(() => intelApi.markSent(card.copy.projectId, card.copy.itemIds, true))
       .then(() => {
         mutate(e => updateCard(e, cardId, c => c.kind === "copy" ? { ...c, state: "copied" } : c));
         window.dispatchEvent(new CustomEvent<DataChangedDetail>(DATA_CHANGED_EVENT, { detail: { scopes: ["intel"] } }));
-        live.current?.session.notify(`[Update] The user copied "${card.copy.label}" and DAVE marked ${card.copy.itemIds.length} task(s) sent to EZcoder.`);
+        live.current?.session.notify('[Update] The brief was copied. This does not indicate a handoff.');
       }, () => mutate(e => updateCard(e, cardId, c => c.kind === "copy" ? { ...c, state: "failed" } : c)));
   }, [mutate]);
 
   const askAbout = useCallback((cardId: string) => {
     const card = findCard(cardId);
     if (card?.kind !== "document") return;
-    sendText(`Please read the document "${card.document.name}" (id ${card.document.id}) I shared and tell me what matters in it.`);
-  }, [sendText]);
+    const current = live.current;
+    if (current?.ready) { sendText(askAboutText(card.document)); return; }
+    // No call yet (or still connecting): remember the question, start talking, and ask as soon as DAVE is ready.
+    const others = waiting.current.filter(w => w.document.id !== card.document.id);
+    const prior = waiting.current.find(w => w.document.id === card.document.id);
+    waiting.current = [...others, { cardId, document: card.document, image: prior?.image ?? null, ask: true }];
+    if (!current) start();
+  }, [sendText, start]);
 
   const saveSettings = useCallback(async (patch: Partial<VoiceSettings>): Promise<string | null> => {
     try { setStatus(await voiceApi.settings(patch)); return null; }

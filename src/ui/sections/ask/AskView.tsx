@@ -1,14 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionIcon, Alert, Button, Collapse, Group, Menu, Modal, MultiSelect, Popover, Stack, TagsInput, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
-import { AlertTriangle, ArrowUp, BookmarkPlus, CalendarClock, Check, ChevronDown, ChevronRight, CircleHelp, Copy, Download, ExternalLink, FileDown, FileText, Folder, FolderOpen, Gavel, GitCompareArrows, Handshake, HeartHandshake, Lightbulb, type LucideIcon, MoreHorizontal, Pin, Play, Plus, Repeat, RotateCcw, ScrollText, SlidersHorizontal, Sparkles, Square, Target, Trash2, UserRound, X } from "lucide-react";
+import { AlertTriangle, ArrowUp, BookmarkPlus, CalendarClock, Check, ChevronDown, ChevronRight, CircleHelp, Copy, Cpu, Download, ExternalLink, FileDown, FileText, Folder, FolderOpen, Gavel, GitCompareArrows, Handshake, HeartHandshake, Lightbulb, type LucideIcon, MoreHorizontal, Paperclip, Pin, Play, Plus, Repeat, RotateCcw, ScrollText, SlidersHorizontal, Sparkles, Square, Target, Trash2, UserRound, Video, X } from "lucide-react";
 import { ASK_MODES, type AskCollection, type AskCoverage, type AskFacets, type AskFilter, type AskFinding, type AskLibraryStatus, type AskMessage, type AskMode, type AskScope, type AskSource, type AskThread, type AskThreadSummary } from "../../../ask/types.ts";
-import { askApi, type ExportedFile, type ExportFormat } from "../../ask-api.ts";
+import { askApi, type AskUploaded, type ExportedFile, type ExportFormat } from "../../ask-api.ts";
 import { EXPORT_LABEL, exportIntent, filterKey, formatCoverage, formatScopeSummary, groupSources, isEmptyFilter, isFathomUrl, libraryProgress, meetingDay, normalizeFilter, searchingLine, titleFrom } from "../../ask-model.ts";
 import { relative } from "../../format.ts";
 import { routeLink } from "../../navigation.ts";
 import { AskMarkdown, SourceCard, useSmoothText } from "./AskMarkdown.tsx";
 import { PeoplePicker } from "./PeoplePicker.tsx";
+import { MeetingPicker } from "./MeetingPicker.tsx";
 import { Avatar, DaveBuddy } from "./Atmosphere.tsx";
+import { useModelChoice } from "../../components/ModelSelect.tsx";
 import "./ask.css";
 
 type Draft = { text: string; sources: AskSource[]; coverage: AskCoverage | null };
@@ -44,6 +46,10 @@ export function AskView({ threadId }: { threadId: string | null }) {
   const [savedFindings, setSavedFindings] = useState<ReadonlySet<string>>(() => new Set());
   const [files, setFiles] = useState<ReadonlyMap<string, Saved>>(() => new Map());
   const [newFinding, setNewFinding] = useState<string | null>(null);
+  const nameMeetings = useCallback((f: AskFilter) => {
+    if (!f.recordingIds?.length) return;
+    askApi.scope({ recordingIds: f.recordingIds }).then(s => setNames(n => { const next = new Map(n); for (const m of s.meetings) next.set(m.recordingId, m.title); return next; })).catch(() => {});
+  }, []);
   const markFresh = useCallback((...ids: string[]) => setFresh(f => new Set([...f, ...ids])), []);
   const abort = useRef<AbortController | null>(null);
   const streamingThread = useRef<string | null>(null);
@@ -76,7 +82,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
     if (!threadId) { if (!streamingThread.current) { setThread(null); setMessages([]); setDraft(null); } return; }
     if (openThreadId.current === threadId) return;
     const ctl = new AbortController();
-    askApi.thread(threadId, ctl.signal).then(t => { setThread(t); setMessages(t.messages); setFilter(t.filter); setDraft(null); setError(null); })
+    askApi.thread(threadId, ctl.signal).then(t => { setThread(t); setMessages(t.messages); setFilter(t.filter); setDraft(null); setError(null); nameMeetings(t.filter); })
       .catch(e => { if (!ctl.signal.aborted) setError(errorText(e)); });
     return () => ctl.abort();
   }, [threadId]);
@@ -92,14 +98,14 @@ export function AskView({ threadId }: { threadId: string | null }) {
     }
   }, []);
 
-  const send = useCallback(async (text: string, mode: AskMode, reconcile: boolean, sendFilter: AskFilter) => {
+  const send = useCallback(async (text: string, mode: AskMode, reconcile: boolean, sendFilter: AskFilter, attachments: readonly AskUploaded[] = []) => {
     const question = text.trim();
     if (!question || abort.current) return;
     setError(null);
     const intent = exportIntent(question);
     // "Turn this into a PDF": save the last answer as a file; no new question for the model.
     const last = [...messages].reverse().find(m => m.role === "assistant" && m.status === "complete" && m.content);
-    if (intent?.convertOnly && last && !last.id.startsWith("local-")) {
+    if (intent?.convertOnly && last && !last.id.startsWith("local-") && attachments.length === 0) {
       markFresh(last.id);
       void exportMessage(last, intent.format);
       document.getElementById(`ask-msg-${last.id}`)?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -107,7 +113,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
     }
     const ctl = new AbortController(); abort.current = ctl;
     const now = new Date().toISOString();
-    const optimistic: AskMessage = { id: `local-${now}`, threadId: thread?.id ?? "", role: "user", content: question, mode, filter: sendFilter, sources: [], coverage: null, invalidRefs: [], reconciled: reconcile, status: "complete", error: null, createdAt: now, elapsedMs: null };
+    const optimistic: AskMessage = { id: `local-${now}`, threadId: thread?.id ?? "", role: "user", content: question, mode, filter: sendFilter, sources: fileChips(attachments), coverage: null, invalidRefs: [], reconciled: reconcile, status: "complete", error: null, createdAt: now, elapsedMs: null };
     setMessages(m => [...m, optimistic]); markFresh(optimistic.id);
     setDraft({ text: "", sources: [], coverage: null });
     let tid = thread?.id ?? null;
@@ -120,7 +126,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
       }
       streamingThread.current = tid;
       let finished = false;
-      await askApi.send(tid, { text: question, mode, filter: normalizeFilter(sendFilter), reconcile }, ev => {
+      await askApi.send(tid, { text: question, mode, filter: normalizeFilter(sendFilter), reconcile, ...(attachments.length ? { attachments: attachments.map(a => a.id) } : {}) }, ev => {
         if (ev.type === "start") { markFresh(ev.userMessage.id); setMessages(m => m.map(x => x.id === optimistic.id ? ev.userMessage : x)); setDraft({ text: "", sources: ev.sources, coverage: ev.coverage }); }
         else if (ev.type === "delta") setDraft(d => d ? { ...d, text: d.text + ev.text } : { text: ev.text, sources: [], coverage: null });
         else if (ev.type === "done") {
@@ -184,7 +190,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
         <Composer inputRef={composerRef} streaming={draft !== null} filter={filter} facets={facets} names={names}
           onNamed={(key, name) => setNames(n => new Map(n).set(key, name))}
           onFilter={setFilter} onSaveCollection={saveCollection} onStop={stop}
-          onSend={(text, mode, reconcile) => void send(text, mode, reconcile, filter)} />
+          onSend={(text, mode, reconcile, attachments) => void send(text, mode, reconcile, filter, attachments)} />
         {empty && <Starters onPick={(mode, prompt) => void send(prompt, mode, false, filter)} />}
       </div>
     </section>
@@ -204,8 +210,8 @@ export function AskView({ threadId }: { threadId: string | null }) {
 function EmptyHero() {
   return <div className="ask-hero">
     <DaveBuddy mood="happy" size={88} settleMs={4000} label="DAVE, ready to dig through your meetings" />
-    <h2>What do you want to know from your meetings?</h2>
-    <p>Ask in plain words. Every answer cites the exact moments it used, and you can save it as a PDF or Word file to send.</p>
+    <h2>Ask about your meetings</h2>
+    <p>Trace an answer back to the conversation, then save it as a PDF or Word file.</p>
   </div>;
 }
 
@@ -226,22 +232,62 @@ function Starters({ onPick }: { onPick: (mode: AskMode, prompt: string) => void 
 type ComposerProps = {
   inputRef: React.RefObject<HTMLTextAreaElement | null>; streaming: boolean; filter: AskFilter; facets: AskFacets | null; names: ReadonlyMap<string, string>;
   onNamed: (key: string, name: string) => void; onFilter: (f: AskFilter) => void; onSaveCollection: () => void;
-  onSend: (text: string, mode: AskMode, reconcile: boolean) => void; onStop: () => void;
+  onSend: (text: string, mode: AskMode, reconcile: boolean, attachments: AskUploaded[]) => void; onStop: () => void;
 };
+
+type Attachment = { key: string; name: string; state: "uploading" | "ready" | "error"; file: AskUploaded | null; error: string | null };
+/** The file chips a user turn shows (and stores): one per attached file. */
+function fileChips(files: readonly AskUploaded[]): AskSource[] {
+  return files.map((f, i) => ({ ref: `F${i + 1}`, recordingId: "", meetingTitle: f.name, meetingAt: "", atSeconds: 0, time: f.kind, speaker: null, excerpt: "", kind: "file" as const, url: null, documentId: f.id }));
+}
+const MAX_FILES = 8;
 
 /** One card: what you're asking about (chips), the question, and one slim row of tools. Nothing wraps or pushes the chat away. */
 function Composer(p: ComposerProps) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<AskMode>("auto");
   const [reconcile, setReconcile] = useState(false);
-  const submit = () => { if (!text.trim() || p.streaming) return; p.onSend(text, mode, reconcile); setText(""); setMode("auto"); };
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const seq = useRef(0);
+  const ready = files.filter(f => f.state === "ready" && f.file).map(f => f.file!);
+  const uploading = files.some(f => f.state === "uploading");
+  const canSend = !p.streaming && !uploading && (!!text.trim() || ready.length > 0);
+  const addFiles = (list: FileList | readonly File[] | null | undefined) => {
+    const picked = [...(list ?? [])].slice(0, Math.max(0, MAX_FILES - files.length));
+    for (const file of picked) {
+      const key = `f${++seq.current}`;
+      setFiles(fs => [...fs, { key, name: file.name || "file", state: "uploading", file: null, error: null }]);
+      askApi.upload(file).then(
+        up => setFiles(fs => fs.map(f => f.key === key ? { ...f, state: "ready", file: up, name: up.name } : f)),
+        e => setFiles(fs => fs.map(f => f.key === key ? { ...f, state: "error", error: e instanceof Error ? e.message.replace(/ \(\d+\)$/, "") : "Upload failed." } : f)));
+    }
+  };
+  const submit = () => {
+    if (!canSend) return;
+    const question = text.trim() || (ready.length === 1 ? "What matters in this file? Connect it to my meetings where it's relevant." : "What matters in these files? Connect them to my meetings where it's relevant.");
+    p.onSend(question, mode, reconcile, ready); setText(""); setMode("auto"); setFiles([]);
+  };
   const set = (patch: Partial<AskFilter>) => p.onFilter({ ...p.filter, ...patch });
   const chips = filterChips(p.filter, p.facets, p.names);
   const people = p.filter.participants ?? [];
-  const otherFilters = chips.filter(c => c.field !== "participants").length;
+  const otherFilters = chips.filter(c => c.field !== "participants" && c.field !== "recordingIds").length;
+  const meeting = p.filter.recordingIds?.length === 1 ? p.filter.recordingIds[0]! : null;
+  const [meetingOpen, setMeetingOpen] = useState(false);
   const modeInfo = ASK_MODES.find(m => m.id === mode);
   const ModeIcon = MODE_ICON[mode];
-  return <form className="ask-composer" onSubmit={e => { e.preventDefault(); submit(); }}>
+  return <form className="ask-composer" data-dragging={dragging || undefined} onSubmit={e => { e.preventDefault(); submit(); }}
+    onDragOver={e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+    onDragLeave={e => { if (e.currentTarget === e.target) setDragging(false); }}
+    onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); } }}>
+    {files.length > 0 && <div className="ask-chips ask-attachments" aria-label="Attached files">
+      {files.map(f => <span key={f.key} className="ask-chip ask-attachment" data-state={f.state} title={f.error ?? undefined}>
+        {f.state === "uploading" ? <span className="ask-searching-dots" aria-hidden="true"><i /><i /><i /></span> : f.state === "error" ? <AlertTriangle size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
+        <span>{f.name}{f.state === "error" ? `: ${f.error}` : f.state === "uploading" ? " (adding…)" : ""}</span>
+        <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))}><X size={11} aria-hidden="true" /></button>
+      </span>)}
+    </div>}
     {chips.length > 0 && <div className="ask-chips" aria-label="Asking about">
       {chips.map(c => <span key={`${c.field}:${c.value}`} className="ask-chip" data-field={c.field}>
         {c.field === "participants" ? <Avatar name={c.label} seed={c.value} size={16} /> : <c.icon size={12} aria-hidden="true" />}
@@ -251,17 +297,26 @@ function Composer(p: ComposerProps) {
       {chips.length > 1 && <button type="button" className="ask-chip-clear" onClick={() => p.onFilter({})}>Clear</button>}
     </div>}
     <Textarea ref={p.inputRef} variant="unstyled" className="ask-input" aria-label="Ask about your meetings" aria-describedby="ask-privacy-note"
-      placeholder={people.length ? "Ask about your meetings with them…" : "Ask anything about your meetings…"} autosize minRows={1} maxRows={9} value={text}
+      placeholder={meeting ? "Ask about this meeting…" : people.length ? "Ask about your meetings with them…" : "Ask anything about your meetings…"} autosize minRows={1} maxRows={9} value={text}
       onChange={e => setText(e.currentTarget.value)}
+      onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}
       onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
     <div className="ask-composer-foot">
       <div className="ask-tools" role="group" aria-label="Answer settings">
+        <Tooltip label="Attach files: PDF, Word, text or images. You can also drop or paste them." withArrow>
+          <button type="button" className="ask-tool ask-tool-icon" aria-label="Attach files" disabled={files.length >= MAX_FILES} onClick={() => fileInput.current?.click()}><Paperclip size={14} aria-hidden="true" /></button>
+        </Tooltip>
+        <input ref={fileInput} type="file" multiple hidden accept=".pdf,.docx,.txt,.md,.csv,.html,.htm,.rtf,image/*" onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = ""; }} />
         <Popover position="top-start" width={420} shadow="md" withinPortal trapFocus>
           <Popover.Target><button type="button" className="ask-tool" data-on={people.length > 0 || undefined}><UserRound size={14} aria-hidden="true" />{people.length ? `With ${people.length === 1 ? (p.names.get(people[0]!) ?? people[0]) : `${people.length} people`}` : "Meetings with…"}</button></Popover.Target>
           <Popover.Dropdown><PeoplePicker autoFocus value={people} onChange={participants => set({ participants })} onNamed={p.onNamed} /></Popover.Dropdown>
         </Popover>
+        <Popover position="top-start" width={460} shadow="md" withinPortal trapFocus opened={meetingOpen} onChange={setMeetingOpen}>
+          <Popover.Target><button type="button" className="ask-tool" data-on={meeting !== null || undefined} onClick={() => setMeetingOpen(o => !o)} title={meeting ? p.names.get(meeting) ?? "One meeting" : "Ask about one meeting"}><Video size={14} aria-hidden="true" />{meeting ? "1 meeting" : "Meeting…"}</button></Popover.Target>
+          <Popover.Dropdown><MeetingPicker selected={meeting} onPick={m => { p.onNamed(m.recordingId, m.title); set({ recordingIds: [m.recordingId] }); setMeetingOpen(false); }} onClear={() => { set({ recordingIds: [] }); setMeetingOpen(false); }} /></Popover.Dropdown>
+        </Popover>
         <Popover position="top-start" width={460} shadow="md" withinPortal trapFocus>
-          <Popover.Target><button type="button" className="ask-tool" data-on={otherFilters > 0 || undefined}><SlidersHorizontal size={14} aria-hidden="true" />Filters{otherFilters ? ` · ${otherFilters}` : ""}</button></Popover.Target>
+          <Popover.Target><button type="button" className="ask-tool" data-on={otherFilters > 0 || undefined}><SlidersHorizontal size={14} aria-hidden="true" />Filters{otherFilters ? `, ${otherFilters}` : ""}</button></Popover.Target>
           <Popover.Dropdown><FilterPanel filter={p.filter} facets={p.facets} onChange={p.onFilter} onSave={p.onSaveCollection} /></Popover.Dropdown>
         </Popover>
         <Menu position="top-start" withinPortal>
@@ -272,6 +327,7 @@ function Composer(p: ComposerProps) {
             {ASK_MODES.map(m => { const Icon = MODE_ICON[m.id]; return <Menu.Item key={m.id} leftSection={<Icon size={14} aria-hidden="true" />} rightSection={mode === m.id ? <Check size={12} aria-hidden="true" /> : null} onClick={() => setMode(m.id)}>{m.label}</Menu.Item>; })}
           </Menu.Dropdown>
         </Menu>
+        <ModelTool />
         <Tooltip label="Also compare with DAVE's project records (read-only)" withArrow>
           <button type="button" className="ask-tool" aria-pressed={reconcile} data-on={reconcile || undefined} onClick={() => setReconcile(r => !r)}><GitCompareArrows size={14} aria-hidden="true" />Delivery</button>
         </Tooltip>
@@ -279,10 +335,24 @@ function Composer(p: ComposerProps) {
       </div>
       {p.streaming
         ? <ActionIcon type="button" size={36} radius="xl" color="dark" aria-label="Stop answering" title="Stop" onClick={p.onStop}><Square size={13} fill="currentColor" aria-hidden="true" /></ActionIcon>
-        : <ActionIcon type="submit" size={36} radius="xl" aria-label="Send" title="Send (Enter)" disabled={!text.trim()}><ArrowUp size={18} aria-hidden="true" /></ActionIcon>}
+        : <ActionIcon type="submit" size={36} radius="xl" aria-label="Send" title={uploading ? "Adding files…" : "Send (Enter)"} disabled={!canSend}><ArrowUp size={18} aria-hidden="true" /></ActionIcon>}
     </div>
-    <p className="visually-hidden" id="ask-privacy-note">Enter sends, Shift+Enter adds a line. Only the matching meeting excerpts are sent to your ChatGPT connection.</p>
+    <p className="visually-hidden" id="ask-privacy-note">Enter sends, Shift+Enter adds a line. Only the matching meeting excerpts, and text from files you attach, are sent to your ChatGPT connection.</p>
   </form>;
+}
+
+/** Which ChatGPT model answers. Saved for Ask meetings only. */
+function ModelTool() {
+  const { models, value, choose, busy, error } = useModelChoice("ask");
+  const current = models.find(m => m.id === value);
+  return <Menu position="top-start" withinPortal>
+    {/* Short name only, so the row keeps room for the scope chip; the full name is in the label, tooltip and menu. */}
+    <Menu.Target><button type="button" className="ask-tool" disabled={busy || !value} aria-label={`Model: ${current?.label ?? "loading"}`} title={error ?? `Model: ${current?.label ?? "loading"}`}><Cpu size={14} aria-hidden="true" />{current?.label.split(" ").pop() ?? "Model"}</button></Menu.Target>
+    <Menu.Dropdown>
+      <Menu.Label>Model for answers</Menu.Label>
+      {models.map(m => <Menu.Item key={m.id} rightSection={value === m.id ? <Check size={12} aria-hidden="true" /> : null} onClick={() => void choose(m.id)}>{m.label}</Menu.Item>)}
+    </Menu.Dropdown>
+  </Menu>;
 }
 
 type Chip = { field: keyof AskFilter; value: string; label: string; icon: LucideIcon };
@@ -292,6 +362,7 @@ function filterChips(f: AskFilter, facets: AskFacets | null, names: ReadonlyMap<
   for (const v of f.companies ?? []) out.push({ field: "companies", value: v, label: v, icon: Folder });
   for (const v of f.projectIds ?? []) out.push({ field: "projectIds", value: v, label: facets?.projects.find(x => x.id === v)?.name ?? "Project", icon: Target });
   for (const v of f.topics ?? []) out.push({ field: "topics", value: v, label: `“${v}”`, icon: ScrollText });
+  for (const v of f.recordingIds ?? []) out.push({ field: "recordingIds", value: v, label: names.get(v) ?? "One meeting", icon: Video });
   for (const v of f.collectionIds ?? []) out.push({ field: "collectionIds", value: v, label: facets?.collections.find(x => x.id === v)?.name ?? "Collection", icon: BookmarkPlus });
   if (f.from) out.push({ field: "from", value: f.from, label: `From ${meetingDay(f.from)}`, icon: CalendarClock });
   if (f.to) out.push({ field: "to", value: f.to, label: `Until ${meetingDay(f.to)}`, icon: CalendarClock });
@@ -318,7 +389,7 @@ function ScopeTool({ filter }: { filter: AskFilter }) {
       {scope.total} meeting{scope.total === 1 ? "" : "s"}</button></Popover.Target>
     <Popover.Dropdown>
       <Text size="xs" c="dimmed" mb={6}>{formatScopeSummary({ total: scope.total, from: scope.from, to: scope.to, waiting: scope.total - scope.searchable })}</Text>
-      <ul className="ask-scope-list">{scope.meetings.map(m => <li key={m.recordingId}><span>{m.title}</span><span className="ask-muted">{meetingDay(m.at)}{m.searchable ? "" : " · waiting"}</span>{isFathomUrl(m.url) && <a href={m.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${m.title} in Fathom`}><ExternalLink size={12} aria-hidden="true" /></a>}</li>)}
+      <ul className="ask-scope-list">{scope.meetings.map(m => <li key={m.recordingId}><span>{m.title}</span><span className="ask-muted">{meetingDay(m.at)}{m.searchable ? "" : ", waiting"}</span>{isFathomUrl(m.url) && <a href={m.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${m.title} in Fathom`}><ExternalLink size={12} aria-hidden="true" /></a>}</li>)}
         {scope.total > scope.meetings.length && <li className="ask-muted">…and {scope.total - scope.meetings.length} more</li>}</ul>
     </Popover.Dropdown>
   </Popover>;
@@ -377,9 +448,15 @@ type RowProps = { message: AskMessage; enter: boolean; afterglow: boolean; saved
 const MessageRow = memo(function MessageRow({ message, enter, afterglow, savedFinding, saved, onRetry, onSaveFinding, onExport }: RowProps) {
   const [copied, setCopied] = useState(false);
   const [details, setDetails] = useState(false);
-  if (message.role === "user") return <div id={`ask-msg-${message.id}`} className={`ask-msg ask-msg-user${enter ? " ask-enter" : ""}`}>{message.content}</div>;
+  if (message.role === "user") {
+    const shared = message.sources.filter(s => s.kind === "file");
+    return <div id={`ask-msg-${message.id}`} className={`ask-msg ask-msg-user${enter ? " ask-enter" : ""}`}>
+      {shared.length > 0 && <span className="ask-msg-files">{shared.map(s => <span key={s.ref} className="ask-file-chip"><FileText size={12} aria-hidden="true" />{s.meetingTitle}</span>)}</span>}
+      {message.content}</div>;
+  }
   const failed = message.status === "error";
   const meetings = new Set(message.sources.map(s => s.recordingId).filter(Boolean)).size;
+  const sharedFiles = new Set(message.sources.filter(s => s.kind === "file").map(s => s.documentId ?? s.meetingTitle)).size;
   return <div id={`ask-msg-${message.id}`} className={`ask-turn${enter ? " ask-enter" : ""}`}>
     <DaveBuddy mood={failed ? "oops" : afterglow ? "happy" : "idle"} size={32} label="" className="ask-turn-avatar" still={!afterglow} {...(afterglow ? { settleMs: AFTERGLOW_MS } : {})} />
     <div className="ask-msg ask-msg-assistant">
@@ -389,7 +466,7 @@ const MessageRow = memo(function MessageRow({ message, enter, afterglow, savedFi
       {saved && <ExportCard saved={saved} />}
       <div className="ask-msg-actions">
         {message.sources.length > 0 && <button type="button" className="ask-action" aria-expanded={details} onClick={() => setDetails(d => !d)}>
-          {details ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}{message.sources.length} source{message.sources.length === 1 ? "" : "s"} · {meetings} meeting{meetings === 1 ? "" : "s"}</button>}
+          {details ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}{message.sources.length} source{message.sources.length === 1 ? "" : "s"}, {meetings} meeting{meetings === 1 ? "" : "s"}{sharedFiles ? `, ${sharedFiles} file${sharedFiles === 1 ? "" : "s"}` : ""}</button>}
         {message.content && <button type="button" className="ask-action" onClick={() => void navigator.clipboard.writeText(message.content).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); })}>
           {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}{copied ? "Copied" : "Copy"}</button>}
         {message.status === "complete" && message.content && <>
@@ -401,7 +478,7 @@ const MessageRow = memo(function MessageRow({ message, enter, afterglow, savedFi
       </div>
       {message.invalidRefs.length > 0 && <Text size="xs" c="orange.9" className="ask-warning"><AlertTriangle size={12} aria-hidden="true" /> Removed {message.invalidRefs.length} citation{message.invalidRefs.length === 1 ? "" : "s"} that matched no source.</Text>}
       <Collapse in={details}>
-        {message.coverage && <div className="ask-coverage"><span>{formatCoverage(message.coverage)}{message.reconciled ? " · compared with delivery records" : ""}</span>{message.coverage.notes.map((n, i) => <span key={i}>{n}</span>)}</div>}
+        {message.coverage && <div className="ask-coverage"><span>{formatCoverage(message.coverage)}{message.reconciled ? ", compared with delivery records" : ""}</span>{message.coverage.notes.map((n, i) => <span key={i}>{n}</span>)}</div>}
         {message.sources.length > 0 && <SourcesList sources={message.sources} defaultOpen bare />}
       </Collapse>
     </div>
@@ -428,7 +505,7 @@ function ExportCard({ saved }: { saved: Saved }) {
   const open = (reveal: boolean) => { setErr(null); askApi.openExport(f.name, reveal).catch(e => setErr(errorText(e))); };
   return <div className="ask-file" role="status">
     <span className="ask-file-icon" data-format={f.format} aria-hidden="true">{f.format === "md" ? "MD" : f.format === "docx" ? "W" : "PDF"}</span>
-    <span className="ask-file-name"><strong>{f.name}</strong><small>Saved to Downloads · {Math.max(1, Math.round(f.bytes / 1024))} KB</small></span>
+    <span className="ask-file-name"><strong>{f.name}</strong><small>Saved to Downloads, {Math.max(1, Math.round(f.bytes / 1024))} KB</small></span>
     <Button size="compact-sm" variant="light" leftSection={<Download size={13} aria-hidden="true" />} onClick={() => open(false)}>Open</Button>
     <Button size="compact-sm" variant="subtle" color="gray" leftSection={<FolderOpen size={13} aria-hidden="true" />} onClick={() => open(true)}>Show in Finder</Button>
     {err && <Text size="xs" c="red">{err}</Text>}
@@ -452,9 +529,9 @@ function SourcesList({ sources, defaultOpen = false, bare = false }: { sources: 
   const groups = useMemo(() => groupSources(sources), [sources]);
   const list = <ol className="ask-timeline">{groups.map(g => <li key={g.recordingId} className="ask-timeline-stop">
     <span className="ask-timeline-dot" aria-hidden="true" />
-    <Text size="sm" fw={650}>{g.meetingTitle} <span className="ask-muted">· {meetingDay(g.meetingAt)}</span></Text>
+    <Text size="sm" fw={650}>{g.meetingTitle} <span className="ask-muted">· {g.recordingId.startsWith("file:") ? "shared file" : meetingDay(g.meetingAt) || "DAVE records"}</span></Text>
     <ul>{g.sources.map(s => <li key={s.ref} className="ask-timeline-quote"><span className="ask-cite ask-cite-static" aria-label={`Source ${s.ref}`}>{s.ref.slice(1)}</span>
-      <span className="ask-timeline-who">{s.speaker && <Avatar name={s.speaker} size={18} />}<span className="ask-muted">{s.time}{s.speaker ? ` · ${s.speaker}` : ""}</span>
+      <span className="ask-timeline-who">{s.speaker && <Avatar name={s.speaker} size={18} />}<span className="ask-muted">{s.time}{s.speaker ? `, ${s.speaker}` : ""}</span>
         {isFathomUrl(s.url) && <a href={s.url} target="_blank" rel="noopener noreferrer" className="ask-play" aria-label={`Play ${s.ref} in Fathom`}><Play size={10} aria-hidden="true" /></a>}</span>
       <span className="ask-timeline-text">{s.excerpt}</span></li>)}</ul>
   </li>)}</ol>;
@@ -514,7 +591,7 @@ function AskRail(p: RailProps) {
         {p.threadFile && <ExportCard saved={{ file: p.threadFile, busy: null, error: null }} />}
       </div>
       {(p.collections.length > 0 || p.findings.length > 0) && <button type="button" className="ask-rail-toggle" aria-expanded={more} onClick={() => setMore(m => !m)}>
-        {more ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />} Saved · {p.collections.length} collection{p.collections.length === 1 ? "" : "s"}, {p.findings.length} finding{p.findings.length === 1 ? "" : "s"}</button>}
+        {more ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />} Saved, {p.collections.length} collection{p.collections.length === 1 ? "" : "s"}, {p.findings.length} finding{p.findings.length === 1 ? "" : "s"}</button>}
       <Collapse in={more}>
         {p.collections.length > 0 && <div className="ask-rail-section"><Text className="ask-rail-label">Collections</Text>
           {p.collections.map(c => <div key={c.id} className="ask-rail-row">

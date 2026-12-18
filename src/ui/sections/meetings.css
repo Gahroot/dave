@@ -54,3 +54,24 @@
   .mt-tile, .mt-row, .mt-play { transition: none !important; }
   .mt-tile:hover, .mt-row:hover { transform: none; }
 }
+
+/* Promise and ask filters: when (by meeting date) and who. */
+.mt-filters { display: grid; gap: 10px; max-width: 960px; }
+.mt-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.mt-when { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-sunken, #eef0f3); border: 1px solid var(--workspace-border); }
+.mt-when button, .mt-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--workspace-muted); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+.mt-when button:hover, .mt-chip:hover { color: var(--workspace-ink); }
+.mt-when button[aria-pressed="true"] { background: var(--workspace-surface, #fff); color: var(--workspace-ink); box-shadow: 0 1px 3px rgb(0 0 0 / 12%); }
+.mt-when button:focus-visible, .mt-chip:focus-visible, .mt-link:focus-visible, .mt-meeting-title:focus-visible { outline: 2px solid var(--workspace-accent, var(--tone-blue)); outline-offset: 2px; }
+.mt-when-count { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--workspace-muted); }
+.mt-search { flex: 1 1 220px; max-width: 360px; }
+.mt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-chip { min-height: 28px; padding: 0 10px; border: 1px solid var(--workspace-border); border-radius: 999px; background: var(--workspace-surface, #fff); color: var(--workspace-ink); font-weight: 550; }
+.mt-chip[aria-pressed="true"] { border-color: var(--workspace-accent, var(--tone-blue)); background: color-mix(in srgb, var(--workspace-accent, var(--tone-blue)) 10%, var(--workspace-surface, #fff)); }
+.mt-filter-summary { margin: 0; font-size: 13px; color: var(--workspace-muted); }
+.mt-link { padding: 0; border: 0; background: none; font: inherit; color: var(--workspace-accent, var(--tone-blue)); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.mt-meeting-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 12px 10px; }
+.mt-meeting-title { font-size: 15px; font-weight: 650; color: var(--workspace-ink); text-decoration: none; }
+.mt-meeting-title:hover { text-decoration: underline; }
+.mt-meeting-meta { font-size: 12.5px; color: var(--workspace-muted); }
+@media (max-width: 47.99em) { .mt-when button, .mt-chip { min-height: 44px; } .mt-search { max-width: none; } }

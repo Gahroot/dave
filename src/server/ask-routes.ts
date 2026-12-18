@@ -18,6 +18,7 @@ export function registerAskRoutes(app: FastifyInstance, service: AskService): vo
   app.get("/api/ask/status", async () => service.status());
   app.get("/api/ask/facets", async () => service.facets());
   app.get<{ Querystring: { q?: string; limit?: string } }>("/api/ask/people", async (req) => ({ people: service.people(req.query.q, req.query.limit) }));
+  app.get<{ Querystring: { q?: string; limit?: string } }>("/api/ask/meetings", async (req) => ({ meetings: service.meetings(req.query.q, req.query.limit) }));
   app.post("/api/ask/scope", async (req, reply) => {
     strictObject(req.body, [], ["filter"]);
     const { filter } = req.body;
@@ -46,7 +47,7 @@ export function registerAskRoutes(app: FastifyInstance, service: AskService): vo
   });
 
   app.post<{ Params: Params }>("/api/ask/threads/:id/messages", async (req, reply) => {
-    strictObject(req.body, ["text"], ["mode", "filter", "reconcile"]);
+    strictObject(req.body, ["text"], ["mode", "filter", "reconcile", "attachments"]);
     const body = req.body;
     // Validation errors answer as plain JSON; once the answer starts, everything streams.
     let open = false;

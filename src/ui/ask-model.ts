@@ -55,12 +55,16 @@ export type MdBlock =
   | { type: "heading"; level: 1 | 2 | 3 | 4; text: string }
   | { type: "paragraph"; text: string }
   | { type: "list"; ordered: boolean; items: string[] }
-  | { type: "code"; text: string };
+  | { type: "code"; text: string }
+  | { type: "table"; header: string[]; rows: string[][] };
 
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const NUMBERED = /^\s*\d{1,3}[.)]\s+(.*)$/;
 
 /** Splits markdown into blocks. Stable for prefixes: earlier blocks don't change as text streams in. */
+const tableCells = (line: string): string[] => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+const isDivider = (cells: readonly string[]): boolean => cells.length > 0 && cells.every(c => /^:?-{2,}:?$/.test(c));
+
 export function splitMarkdownBlocks(md: string): MdBlock[] {
   const blocks: MdBlock[] = [];
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
@@ -80,6 +84,13 @@ export function splitMarkdownBlocks(md: string): MdBlock[] {
     }
     if (/^\s*```/.test(line)) { flush(); code = []; continue; }
     if (!line.trim()) { flush(); continue; }
+    // GitHub tables: "| a | b |" rows, the second being the "|---|" divider. Rows join the table above them.
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const cells = tableCells(line);
+      const prev = blocks.at(-1);
+      if (!para.length && !list && prev?.type === "table") { if (!isDivider(cells)) prev.rows.push(cells); continue; }
+      if (para.length === 1 && isDivider(cells) && /^\s*\|.*\|\s*$/.test(para[0]!)) { const header = tableCells(para[0]!); para = []; flush(); blocks.push({ type: "table", header, rows: [] }); continue; }
+    }
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
     if (h) { flush(); blocks.push({ type: "heading", level: (h[1] ?? "#").length as 1 | 2 | 3 | 4, text: (h[2] ?? "").trim() }); continue; }
     const b = BULLET.exec(line); const n = b ? null : NUMBERED.exec(line);
@@ -178,8 +189,10 @@ export type SourceGroup = { recordingId: string; meetingTitle: string; meetingAt
 export function groupSources(sources: readonly AskSource[]): SourceGroup[] {
   const map = new Map<string, SourceGroup>();
   for (const s of sources) {
-    const g = map.get(s.recordingId) ?? { recordingId: s.recordingId, meetingTitle: s.meetingTitle, meetingAt: s.meetingAt, sources: [] };
-    g.sources.push(s); map.set(s.recordingId, g);
+    // Shared files group by file; meetings by recording; DAVE records by their title.
+    const key = s.kind === "file" ? `file:${s.documentId ?? s.meetingTitle}` : s.recordingId || `title:${s.meetingTitle}`;
+    const g = map.get(key) ?? { recordingId: key, meetingTitle: s.meetingTitle, meetingAt: s.meetingAt, sources: [] };
+    g.sources.push(s); map.set(key, g);
   }
   const groups = [...map.values()].sort((a, b) => a.meetingAt.localeCompare(b.meetingAt) || a.recordingId.localeCompare(b.recordingId));
   for (const g of groups) g.sources.sort((a, b) => a.atSeconds - b.atSeconds || a.ref.localeCompare(b.ref, "en", { numeric: true }));

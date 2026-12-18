@@ -8,7 +8,7 @@ const item = (over: Partial<MeetingItem> = {}): MeetingItem => ({
   atSeconds: 95, speaker: 'Dave Owner', speakerRole: 'me', projectId: 'p1', projectName: 'Acme', projectSource: 'model',
   duePhrase: null, dueDate: null, feature: null, status: 'open', suggestedStatus: null, statusSource: 'model', statusNote: null, statusChangedAt: null,
   edited: false, agentRunId: null, strength: "firm", strengthSource: null, deliverable: null, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
-  meetingTitle: 'Acme weekly', meetingAt: '2026-09-28T16:00:00.000Z', meetingUrl: 'https://fathom.video/calls/100',
+  meetingTitle: 'Acme weekly', meetingAt: '2026-09-28T16:00:00.000Z', meetingUrl: 'https://fathom.video/calls/100', companies: [],
   ...over,
 });
 const projects = new Map([['p1', { name: 'Acme', lastTechnicalActivityAt: null as string | null }]]);

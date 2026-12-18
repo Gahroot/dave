@@ -22,3 +22,8 @@ src-tauri/target/
 src-tauri/binaries/
 src-tauri/resources/server/
 src-tauri/gen/
+# EZ Workbench local state
+.ezcoder/workbench/sessions/
+.ezcoder/workbench/runs/
+# Stray dependency backups
+node_modules */

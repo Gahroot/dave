@@ -28,6 +28,32 @@ pub fn log_dir() -> PathBuf {
     home.join("Library/Logs/DAVE")
 }
 
+/// Login-shell PATH, served from an on-disk cache so launch never waits on rc
+/// files (~1 s, up to 5 s); a background refresh keeps the cache current.
+pub fn cached_login_shell_path() -> String {
+    let cache = log_dir().join("shell-path");
+    let cached = std::fs::read_to_string(&cache).ok().map(|s| s.trim().to_string()).filter(|s| s.starts_with('/'));
+    match cached {
+        Some(path) => {
+            std::thread::spawn(move || {
+                let fresh = login_shell_path();
+                if fresh != FALLBACK_PATH {
+                    let _ = std::fs::write(&cache, fresh);
+                }
+            });
+            path
+        }
+        None => {
+            let fresh = login_shell_path();
+            if fresh != FALLBACK_PATH {
+                let _ = std::fs::create_dir_all(log_dir());
+                let _ = std::fs::write(&cache, &fresh);
+            }
+            fresh
+        }
+    }
+}
+
 /// PATH from the user's interactive login shell, so git/ezcoder resolve when
 /// launched from Finder (launchd gives GUI apps a minimal PATH). A sentinel
 /// isolates the value from any rc-file noise; a timeout guards slow/hung rc files.

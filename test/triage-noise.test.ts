@@ -13,7 +13,7 @@ function mi(over: Partial<MeetingItem> & { id: string }): MeetingItem {
     recordingId: "100", kind: "commitment", text: `Text ${over.id}`, quote: SECRET, atSeconds: 5, speaker: "Me", speakerRole: "me",
     projectId: "p1", projectName: "Acme", projectSource: "user", duePhrase: null, dueDate: null, feature: null, status: "open",
     suggestedStatus: null, statusSource: "model", statusNote: null, statusChangedAt: null, edited: false, agentRunId: null, strength: "firm", strengthSource: null, deliverable: null,
-    createdAt: daysAgo(40), updatedAt: daysAgo(40), meetingTitle: "Acme weekly", meetingAt: daysAgo(40), meetingUrl: null, ...over,
+    createdAt: daysAgo(40), updatedAt: daysAgo(40), meetingTitle: "Acme weekly", meetingAt: daysAgo(40), meetingUrl: null, companies: [], ...over,
   };
 }
 const mprov = (id: string, at = daysAgo(40)): Provenance => ({ sourceKind: "meeting", sourceId: id, label: `Acme weekly, ${at.slice(0, 10)}`, quote: SECRET, observedAt: at, confidence: "medium", link: null });

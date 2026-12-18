@@ -1,3 +1,5 @@
+import { ProjectMoves } from "./Agenda.tsx";
+import { Morning } from "./Daily.tsx";
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Group, Stack, Text } from "@mantine/core";
 import { ArrowRight, RefreshCw } from "lucide-react";
@@ -40,18 +42,20 @@ export function FocusView({ paused }: { paused: boolean }) {
   const refresh = <Button variant="default" leftSection={<RefreshCw size={14} aria-hidden="true" />} loading={busy === "reconcile"} disabled={!!busy && busy !== "reconcile"} onClick={reconcile}>Refresh from sources</Button>;
 
   return <Stack gap="lg" className="focus-view">
-    <PageHeader title="Focus: most behind first" actions={refresh}>
-      <Text c="dimmed" size="sm">Your client projects, the one furthest behind at the top, each with its next move. DAVE only suggests; it never starts anything or contacts anyone.</Text>
+    <PageHeader title="Today" actions={refresh}>
+      <Text c="dimmed" size="sm">{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</Text>
     </PageHeader>
     {pending && <Alert color="blue" role="status" title="Newer information is ready"><Group gap="xs">Your open edit was left alone.<Button size="xs" onClick={applyPending}>Apply update</Button></Group></Alert>}
     {actionError && <ErrorLine message={actionError} onRetry={() => setActionError(null)} />}
     {loading && !data && <DaveLoading line="DAVE is lining up your projects…" rows={4} />}
     {error && <ErrorLine message={data ? `Showing the last loaded information. ${error}` : error} onRetry={reload} />}
     {data && <>
-      {!isFirstRun(data) && <PreparedNextPanel next={prepared} />}
+      {data.daily && !isFirstRun(data) && <><Morning d={data.daily} at={data.generatedAt} /><ProjectMoves d={data.daily} rows={data.projects}/></>}
+      {!isFirstRun(data) && !data.daily?.briefs.length && <PreparedNextPanel next={prepared} />}
       {isFirstRun(data)
         ? <div className="app-panel"><EmptyState title="No projects read yet" action={refresh}>DAVE has not read your projects yet. Refresh to let DAVE draft a finish line for each project from meetings, git history and delivery plans. Nothing is applied until you confirm it.</EmptyState></div>
-        : <><Pulse state={data} /><ProgressFeed /><ProjectOrder rows={data.projects} now={now} /></>}
+        : <><details className="quiet-details"><summary>Delivery progress by project</summary><ProjectOrder rows={data.projects} now={now} /></details>
+          <details className="quiet-details"><summary>Delivery counts and work history</summary><Pulse state={data} /><ProgressFeed key={data.generatedAt} /></details></>}
       <Decisions decisions={sortDecisions(data.decisions)} busy={busy} now={now}
         onAct={(p, act, lane) => void run(`proposal:${p.id}`, () => act === "accept" ? intelApi.accept(p.id, undefined, lane) : intelApi.reject(p.id))} />
       <External state={data} now={now} />

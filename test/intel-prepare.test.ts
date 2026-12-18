@@ -221,7 +221,7 @@ describe("next service", () => {
     confirmed(h);
     const base = { recordingId: "r1", kind: "commitment" as const, quote: "", atSeconds: 0, speaker: "Me", speakerRole: "me" as const, projectId: "p1", projectName: "Acme", projectSource: null, duePhrase: null,
       dueDate: "2026-10-15", feature: null, status: "looks_done" as const, suggestedStatus: "done" as const, statusSource: "evidence" as const, statusNote: null, statusChangedAt: null, edited: false, agentRunId: null,
-      createdAt: NOW, updatedAt: NOW, meetingTitle: "Weekly", meetingAt: "2026-10-08T10:00:00.000Z", meetingUrl: null, strengthSource: "rule" as const, deliverable: null };
+      createdAt: NOW, updatedAt: NOW, meetingTitle: "Weekly", meetingAt: "2026-10-08T10:00:00.000Z", meetingUrl: null, companies: [], strengthSource: "rule" as const, deliverable: null };
     const items = [
       { ...base, id: "firm", text: "I'll send the API docs by Friday", quote: "I'll send the API docs by Friday", strength: "firm" as const },
       { ...base, id: "idea", text: "We could maybe add export someday", quote: "We could maybe add export someday", strength: "tentative" as const },

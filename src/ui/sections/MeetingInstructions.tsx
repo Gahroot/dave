@@ -5,6 +5,7 @@ import { deliveryApi } from "../delivery-api.ts";
 import { useDraftGuard } from "../hooks/useDraftGuard.ts";
 import { parseRoute } from "../navigation.ts";
 import { MeetingDisclosure } from "../components/MeetingDisclosure.tsx";
+import { ModelSelect } from "../components/ModelSelect.tsx";
 
 const MAX = 4000;
 const errorText = (e: unknown) => e instanceof Error ? e.message : "Request failed. Retry.";
@@ -46,6 +47,7 @@ export function MeetingInstructions({ state, onChanged }: { state: MeetingsState
     <Text size="sm">Tell DAVE what to look for in your meetings. DAVE's own rules still apply: only project work, exact quotes, and nothing closed without you.</Text>
     <Textarea label="Reading instructions" autosize minRows={8} maxRows={20} value={draft} onChange={e => setDraft(e.currentTarget.value)} disabled={busy}
       description={`${draft.length} of ${MAX} characters${profile.source === "default" ? " · Using DAVE's default" : ""}`} error={draft.length > MAX ? `Shorten to ${MAX} characters or fewer` : undefined} />
+    <ModelSelect feature="meetings" label="Model for meeting analysis" description="Used for new analyses and follow-up checks. Saved right away." />
     {error && <Alert color="red" title="Instructions need attention" role="alert">{error}</Alert>}
     {notice && <Text size="sm" role="status">{notice}</Text>}
     <Group gap="xs">

@@ -29,6 +29,7 @@ const DAY_MS = 86_400_000;
 
 /** The part of MeetingService the next service uses. */
 export type NextMeetings = {
+  readItems?: NextMeetings["items"];
   items(filter: { kinds: ItemKind[]; statuses: ItemStatus[] }): MeetingItem[];
   setItemStatus(id: string, action: unknown): MeetingItem;
 };
@@ -70,7 +71,7 @@ export function createNextService(opts: NextServiceOptions): NextService {
 
   function promises(): PromiseInput[] {
     let items: MeetingItem[] = [];
-    try { items = meetings.items({ kinds: ["commitment"], statuses: ["open", "looks_done"] }); } catch { items = []; }
+    try { items = (meetings.readItems ?? meetings.items)({ kinds: ["commitment"], statuses: ["open", "looks_done"] }); } catch { items = []; }
     return items.filter((i) => i.projectId && i.dueDate && strengthOf(i) === "firm").map((i) => ({
       id: i.id, projectId: i.projectId ?? "", projectName: i.projectName, text: i.text, dueDate: i.dueDate,
       meetingTitle: i.meetingTitle, meetingAt: i.meetingAt, looksDone: i.status === "looks_done" && i.suggestedStatus === "done",
@@ -84,7 +85,7 @@ export function createNextService(opts: NextServiceOptions): NextService {
     const done = evidence.filter((e) => (e.state === "completed" || e.state === "verified") && e.proposalId);
     if (!done.length) return [];
     let open: MeetingItem[] = [];
-    try { open = meetings.items({ kinds: ["commitment"], statuses: ["open", "looks_done"] }).filter((i) => strengthOf(i) === "firm"); } catch { open = []; }
+    try { open = (meetings.readItems ?? meetings.items)({ kinds: ["commitment"], statuses: ["open", "looks_done"] }).filter((i) => strengthOf(i) === "firm"); } catch { open = []; }
     const byId = new Map(open.map((i) => [i.id, i]));
     let objectives: ReturnType<IntelService["objectives"]> = [];
     try { objectives = intel.objectives(); } catch { objectives = []; }
@@ -106,9 +107,8 @@ export function createNextService(opts: NextServiceOptions): NextService {
     return out;
   }
 
-  function prepareAll(): PreparedAction[] {
+  function prepareAll(focus = intel.focus()): PreparedAction[] {
     const now = opts.now();
-    const focus = intel.focus();
     const projects: ProjectIntel[] = [];
     for (const row of focus.projects.slice(0, PROJECTS_MAX)) {
       try { projects.push(intel.projectIntel(row.projectId)); } catch { /* vanished between calls */ }
@@ -178,8 +178,10 @@ export function createNextService(opts: NextServiceOptions): NextService {
 
   function briefing(query: { since?: string; caller?: BriefingCaller }): Briefing {
     if (query.since !== undefined && !Number.isFinite(Date.parse(query.since))) throw new NextError(400, "Invalid since");
+    const focus = intel.focus();
     return buildBriefing({
-      db, now: opts.now(), state: next(), decisionsWaiting: intel.store.pendingProposals().length,
+      db, now: new Date(focus.generatedAt), state: stateOf(prepareAll(focus)), decisionsWaiting: focus.decisions.length,
+      attention: focus.attention, attentionPlan: focus.attentionPlan,
       progress: (q) => { try { return work.progress(q); } catch { return []; } }, since: query.since, caller: query.caller,
     });
   }

@@ -13,7 +13,7 @@
  *     With `caller`, DAVE stores when this caller was briefed (briefing_cursors) so the next call starts there.
  *     That bookkeeping row is the only thing a GET here writes; without `caller` nothing is written.
  */
-import type { MarkableStep, SourceKind } from "./types.ts";
+import type { AttentionState, MarkableStep, SourceKind } from "./types.ts";
 import type { ProgressReport } from "../work/types.ts";
 
 export type PreparedOp =
@@ -99,7 +99,7 @@ export const BRIEFING_DEFAULT_HOURS = 24;
 /** The window never reaches further back than this. */
 export const BRIEFING_MAX_DAYS = 14;
 
-export type Briefing = {
+export type Briefing = AttentionState & {
   generatedAt: string;
   /** The window start actually used (ISO). */
   since: string;

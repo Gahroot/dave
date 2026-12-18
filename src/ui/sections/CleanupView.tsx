@@ -167,7 +167,7 @@ export function CleanupView({ bucket }: { bucket: TriageBucket | null }) {
       </li>)}</ul>
     </section>}
 
-    {groups.length > 0 && <div className="cleanup-actionbar" role="region" aria-label="Clean up actions">
+    {count > 0 && <div className="cleanup-actionbar" role="region" aria-label="Clean up actions">
       <Text size="sm" className="cleanup-actionbar-count">{count === 1 ? "1 selected" : `${count} selected`}</Text>
       <Button leftSection={<Eraser size={16} aria-hidden="true" />} disabled={!count || (!!busy && busy !== "clear")} loading={busy === "clear"} onClick={() => void apply("clear")}>Clear {count} selected</Button>
       <Button variant="default" leftSection={<Check size={16} aria-hidden="true" />} disabled={!doneOk || (!!busy && busy !== "done")} loading={busy === "done"} onClick={() => void apply("done")}>Mark {count} done</Button>

@@ -11,6 +11,7 @@ import { migrateTriage } from "./migrations/014-triage.ts";
 import { migrateVoiceTheme } from "./migrations/015-voice-theme.ts";
 import { migrateClosedLoop } from "./migrations/016-closed-loop.ts";
 import { migrateAsk } from "./migrations/017-ask.ts";
+import { migrateModelSettings } from "./migrations/018-model-settings.ts";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -19,7 +20,8 @@ import { fileURLToPath } from "node:url";
 
 const SCHEMA = fileURLToPath(new URL("./schema.sql", import.meta.url));
 
-export const SCHEMA_VERSION = 17;
+import { migrateBriefs } from './migrations/019-briefs.ts';
+export const SCHEMA_VERSION = 19;
 const ATTENTION = fileURLToPath(new URL("./migrations/004_attention.sql", import.meta.url));
 
 /**
@@ -79,6 +81,8 @@ export function openDb(appHome: string, beforeMigrationCommit?: (db: Db) => void
       if (previous < 15) migrateVoiceTheme(db);
       if (previous < 16) migrateClosedLoop(db);
       if (previous < 17) migrateAsk(db);
+      if (previous < 18) migrateModelSettings(db);
+      if (previous < 19) migrateBriefs(db);
       if (previous !== SCHEMA_VERSION) {
         db.exec("DELETE FROM schema_meta");
         db.prepare("INSERT INTO schema_meta (version) VALUES (?)").run(SCHEMA_VERSION);

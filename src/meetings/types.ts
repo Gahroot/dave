@@ -108,6 +108,8 @@ export type MeetingItem = {
   meetingTitle: string;
   meetingAt: string;
   meetingUrl: string | null;
+  /** Who the meeting was with: Fathom's CRM company names, then external attendee domains (never personal mail). */
+  companies: string[];
 };
 
 export type MeetingSummary = { headline: string; overview: string; direction: string[] };

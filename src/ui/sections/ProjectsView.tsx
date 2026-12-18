@@ -1,3 +1,5 @@
+import { useIntelResource } from './focus/useIntelResource.ts';
+import { intelApi } from '../intel-api.ts';
 import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { ChevronLeft, EyeOff, Folder, Lightbulb, Pin, Search, UserRound } from "lucide-react";
 import type { InboxItem, PortfolioProject, ProjectSummary } from "../../shared/types.ts";
@@ -30,6 +32,7 @@ export function ProjectsView({ projects, items, query, selectedId, waiting, onSe
   onOverride: (id: string, next: { pinned?: boolean; hidden?: boolean }) => void;
   onCorrect: (id: string, field: string, value: string) => Promise<ProjectSummary | null>;
 }) {
+  const {data}=useIntelResource(s=>intelApi.focus(s),'directory-briefs',false);
   const navigation = parseRoute(route);
   const selected = projects.find(project => project.id === selectedId);
   const q = query.toLocaleLowerCase();
@@ -50,6 +53,7 @@ export function ProjectsView({ projects, items, query, selectedId, waiting, onSe
       <div className="workspace-list app-panel" aria-label="Project directory">
         {!filtered.length && <EmptyState title="No matching projects" action={<Button component="a" href="#projects" variant="default">Clear filters</Button>} />}
         {filtered.map(project => {
+          const brief=data?.daily?.briefs.find(b=>b.projectId===project.id);
           const scan = project.scanStatus ?? "cached";
           const inferred = hasHumanRequest(project);
           // Show exceptions, not defaults: checked rows carry no freshness tag, the header already counts them.
@@ -59,7 +63,7 @@ export function ProjectsView({ projects, items, query, selectedId, waiting, onSe
               <StatusIcon spec={leadSpec(project, inferred)} />
               <span className="row-title">{project.name}</span>
               <span className="row-aside project-directory-path" title={project.canonicalPath}>{shortPath(project.canonicalPath, 1)}</span>
-              <span className="row-sub project-directory-next">{project.summary.suggestedNextAction || "No next action recorded"}</span>
+              <span className="row-sub project-directory-next">{brief?.action || project.summary.suggestedNextAction?.split('DAVE-')[0] || "No next action recorded"}</span>
               {(scan !== "checked" || inferred || project.override.pinned || project.override.hidden) && <span className="row-sub row-tags">
                 {scan !== "checked" && <StatusMark spec={FRESHNESS[scan]} />}
                 {project.override.pinned && <StatusMark spec={PINNED} />}

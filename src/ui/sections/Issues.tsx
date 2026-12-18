@@ -12,15 +12,15 @@ const WAITING: StatusSpec = { tone: "amber", icon: Clock, label: "Waiting outsid
 export function Issues({ issues, coverage }: { issues: PortfolioIssue[]; coverage?: Coverage }) {
   const sources = [...new Set(issues.map(issue => issue.adapter))];
   return <Stack gap="md">
-    <PageHeader title="Diagnostics" />
+    <PageHeader title="Diagnostics"><Text size="sm" c="dimmed">{issues.length ? `${issues.length} read ${issues.length===1?'error':'errors'} across ${sources.length} ${sources.length===1?'source':'sources'}. Refresh to retry.` : 'No source errors reported.'}</Text></PageHeader>
     {coverage && <div className="count-strip" role="group" aria-label="Coverage">
       <StatusMark spec={FRESHNESS.checked}><strong>{coverage.checked}</strong> checked</StatusMark>
       <StatusMark spec={FRESHNESS.cached}><strong>{coverage.cached}</strong> cached</StatusMark>
       <StatusMark spec={coverage.unavailable ? FRESHNESS.unavailable : { ...FRESHNESS.unavailable, tone: "gray" }}><strong>{coverage.unavailable}</strong> unavailable</StatusMark>
       {!!coverage.waitingOutsideCap && <StatusMark spec={WAITING}><strong>{coverage.waitingOutsideCap}</strong> waiting outside the scan</StatusMark>}
     </div>}
-    <Text size="sm" c="dimmed">Source read failures, not failures in your code. Use Refresh above to retry discovery.</Text>
-    {!issues.length && <div className="app-panel"><EmptyState mood="happy" title="No source errors. DAVE checked.">This does not prove unchecked projects are healthy.</EmptyState></div>}
+    <Text size="sm" c="dimmed">Cached projects use an earlier scan. Unavailable projects may be missing from your recommendations.</Text>
+    {!issues.length && <div className="app-panel"><EmptyState mood="happy" title="No failed reads">This does not prove unchecked projects are healthy.</EmptyState></div>}
     {sources.map(source => { const list = issues.filter(issue => issue.adapter === source); return <section className="app-panel issue-source" key={source} aria-labelledby={`issue-${source}`}>
       <PanelHead id={`issue-${source}`} title={source} spec={SOURCE_ERROR} count={list.length} countTone="red" />
       <ul className="result-list">{list.map((issue, index) => <li key={index} className="result-row"><StatusIcon spec={SOURCE_ERROR} /><span className="result-row-title">{issue.message}</span><span className="result-row-detail" title={issue.observedAt}>Observed {relative(issue.observedAt)}</span><details className="quiet-details"><summary>Source details</summary><Text size="sm">Path: {issue.path ?? "Not available"}</Text><Text size="sm">Observed: {issue.observedAt}</Text></details></li>)}</ul>

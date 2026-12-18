@@ -25,7 +25,7 @@ const ATTACH_POLL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 
 const ATTACH_MISSES: u32 = 5;
 
 #[derive(Clone, Debug, Serialize)]
-#[serde(tag = "phase", rename_all = "camelCase")]
+#[serde(tag = "phase", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Status {
     Starting { port: u16 },
     Running { port: u16, url: String },
@@ -45,6 +45,8 @@ struct Inner {
 pub struct Supervisor {
     inner: Arc<Mutex<Inner>>,
     resource_dir: PathBuf,
+    node: Option<PathBuf>,
+    log_path: PathBuf,
     shell_path: Arc<OnceLock<String>>,
 }
 
@@ -56,6 +58,11 @@ pub enum Event {
 
 impl Supervisor {
     pub fn new(resource_dir: PathBuf) -> Self {
+        Self::with_runtime(resource_dir, None, Self::default_log_path())
+    }
+
+    /// `node` overrides the bundled runtime (tests); `log_path` is the server log.
+    pub fn with_runtime(resource_dir: PathBuf, node: Option<PathBuf>, log_path: PathBuf) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 child: None,
@@ -65,6 +72,8 @@ impl Supervisor {
                 log_offset: 0,
             })),
             resource_dir,
+            node,
+            log_path,
             shell_path: Arc::new(OnceLock::new()),
         }
     }
@@ -81,7 +90,7 @@ impl Supervisor {
         self.lock().port
     }
 
-    pub fn log_path() -> PathBuf {
+    pub fn default_log_path() -> PathBuf {
         paths::log_dir().join("server.log")
     }
 
@@ -118,13 +127,13 @@ impl Supervisor {
     }
 
     fn spawn(&self, port: u16) -> Result<(Child, u64), String> {
-        let node = paths::bundled_node()?;
-        let server_dir = self.resource_dir.join("server");
-        let entry = server_dir.join("src/server/index.ts");
-        if !entry.is_file() {
-            return Err(format!("server entry not found at {}", entry.display()));
-        }
-        let (log, offset) = open_log()?;
+        let (mut log, offset) = open_log(&self.log_path)?;
+        self.lock().log_offset = offset;
+        // Pre-spawn failures go in the log too, so the error page always has a tail.
+        let precheck = self.precheck().inspect_err(|m| {
+            let _ = writeln!(log, "{m}");
+        });
+        let (node, server_dir, entry) = precheck?;
         let err = log.try_clone().map_err(|e| format!("log clone: {e}"))?;
         let mut cmd = Command::new(node);
         cmd.arg("--experimental-strip-types")
@@ -132,7 +141,7 @@ impl Supervisor {
             .current_dir(&server_dir)
             .env("PORT", port.to_string())
             .env("NODE_ENV", "production")
-            .env("PATH", self.shell_path.get_or_init(paths::login_shell_path))
+            .env("PATH", self.shell_path.get_or_init(paths::cached_login_shell_path))
             .stdin(Stdio::null())
             .stdout(log)
             .stderr(err)
@@ -148,11 +157,32 @@ impl Supervisor {
         Ok((child, offset))
     }
 
+    fn precheck(&self) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+        let node = match &self.node {
+            Some(n) => n.clone(),
+            None => paths::bundled_node()?,
+        };
+        let server_dir = self.resource_dir.join("server");
+        let entry = server_dir.join("src/server/index.ts");
+        if !entry.is_file() {
+            return Err(format!("server entry not found at {}", entry.display()));
+        }
+        // A copy that lost node_modules (e.g. a Finder/iCloud copy of the .app) can never start.
+        let modules = server_dir.join("node_modules");
+        if !modules.is_dir() {
+            return Err(format!(
+                "the app bundle is incomplete: {} is missing. Delete this copy of DAVE.app and reinstall it (copy with `ditto`, not Finder).",
+                modules.display()
+            ));
+        }
+        Ok((node, server_dir, entry))
+    }
+
     fn watch(&self, generation: u64, port: u16, notify: impl Fn(Event)) {
         let deadline = Instant::now() + HEALTH_TIMEOUT;
         let mut healthy = false;
         loop {
-            std::thread::sleep(Duration::from_millis(250));
+            std::thread::sleep(Duration::from_millis(50));
             let exited = {
                 let mut g = self.lock();
                 if g.generation != generation {
@@ -199,7 +229,7 @@ impl Supervisor {
             return;
         }
         g.child = None;
-        let log_path = Self::log_path();
+        let log_path = self.log_path.clone();
         g.status = Status::Failed {
             message,
             log_tail: log_tail(&log_path, g.log_offset, 40),
@@ -276,18 +306,17 @@ fn health_ok(port: u16) -> bool {
 
 /// Opens server.log for appending, truncating it first when over the cap.
 /// Returns the file and the offset where this run's output begins.
-fn open_log() -> Result<(File, u64), String> {
-    let path = Supervisor::log_path();
+fn open_log(path: &Path) -> Result<(File, u64), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
-    if std::fs::metadata(&path).map(|m| m.len() > LOG_CAP).unwrap_or(false) {
-        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    if std::fs::metadata(path).map(|m| m.len() > LOG_CAP).unwrap_or(false) {
+        let _ = std::fs::rename(path, path.with_extension("log.1"));
     }
     let mut f = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
+        .open(path)
         .map_err(|e| format!("open {}: {e}", path.display()))?;
     let _ = writeln!(f, "\n--- DAVE desktop: starting server ---");
     let offset = f.seek(SeekFrom::End(0)).unwrap_or(0);
@@ -301,6 +330,71 @@ fn log_tail(path: &Path, from: u64, lines: usize) -> String {
     let _ = f.take(LOG_CAP).read_to_string(&mut s);
     let all: Vec<&str> = s.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::mpsc;
+
+    fn fixture(name: &str, with_modules: bool, node_script: &str) -> (Supervisor, PathBuf) {
+        let root = std::env::temp_dir().join(format!("dave-sup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let server = root.join("res/server");
+        std::fs::create_dir_all(server.join("src/server")).unwrap();
+        std::fs::write(server.join("src/server/index.ts"), "").unwrap();
+        if with_modules {
+            std::fs::create_dir_all(server.join("node_modules")).unwrap();
+        }
+        let node = root.join("fake-node");
+        std::fs::write(&node, node_script).unwrap();
+        std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let log = root.join("logs/server.log");
+        (Supervisor::with_runtime(root.join("res"), Some(node), log.clone()), log)
+    }
+
+    fn wait_failed(sup: &Supervisor, rx: &mpsc::Receiver<bool>) -> Status {
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(false), "expected a Failed event");
+        sup.status()
+    }
+
+    fn start(sup: &Supervisor) -> mpsc::Receiver<bool> {
+        let (tx, rx) = mpsc::channel();
+        sup.start(move |e| {
+            let _ = tx.send(matches!(e, Event::Healthy(_)));
+        });
+        rx
+    }
+
+    #[test]
+    fn server_exiting_before_healthy_reports_failed_with_log_tail() {
+        let (sup, log) = fixture("exit", true, "#!/bin/sh\necho \"Cannot find package 'fastify'\" >&2\nexit 1\n");
+        let rx = start(&sup);
+        let status = wait_failed(&sup, &rx);
+        let Status::Failed { message, log_tail, log_path, crashed } = &status else { panic!("not failed: {status:?}") };
+        assert!(message.contains("exited"), "{message}");
+        assert!(log_tail.contains("Cannot find package 'fastify'"), "{log_tail}");
+        assert_eq!(log_path, &log.display().to_string());
+        assert!(!crashed);
+        // The loading page reads camelCase keys.
+        let json = serde_json::to_value(&status).unwrap();
+        assert_eq!(json["phase"], "failed");
+        assert!(json.get("logTail").is_some() && json.get("logPath").is_some(), "{json}");
+    }
+
+    #[test]
+    fn missing_node_modules_fails_fast_without_spawning() {
+        let (sup, _) = fixture("nomods", false, "#!/bin/sh\nsleep 30\n");
+        let started = Instant::now();
+        let rx = start(&sup);
+        let status = wait_failed(&sup, &rx);
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let Status::Failed { message, .. } = status else { panic!("not failed") };
+        assert!(message.contains("node_modules"), "{message}");
+        let Status::Failed { log_tail, .. } = sup.status() else { panic!() };
+        assert!(log_tail.contains("node_modules"), "{log_tail}");
+    }
 }
 
 impl Supervisor {

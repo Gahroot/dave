@@ -199,3 +199,25 @@
 /* The question box is one surface: no inner field border. Room on the right for DAVE's floating button. */
 .ask-input textarea, .ask-input .mantine-Textarea-input { border: 0 !important; background: transparent !important; box-shadow: none !important; padding-inline: 0; outline: none; }
 @media (min-width: 901px) { .ask-main { padding-right: 84px; } }
+
+/* Files attached to a question. */
+.ask-composer[data-dragging] { outline: 2px dashed var(--workspace-accent, var(--tone-blue)); outline-offset: 2px; }
+.ask-attachment[data-state="uploading"] { opacity: .8; }
+.ask-attachment[data-state="error"] { border-color: var(--tone-red); color: var(--tone-red); }
+.ask-tool-icon { padding-inline: 8px; }
+.ask-tool:disabled { opacity: .45; cursor: not-allowed; }
+.ask-msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.ask-file-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, currentColor 10%, transparent); }
+.ask-md-table { overflow-x: auto; margin: 8px 0; }
+.ask-md-table table { border-collapse: collapse; font-size: 13.5px; min-width: 60%; }
+.ask-md-table th, .ask-md-table td { border: 1px solid var(--workspace-border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.ask-md-table th { background: var(--surface-sunken, #eef0f3); font-weight: 650; }
+.ask-md-table th, .ask-md-table td { overflow-wrap: normal; word-break: normal; hyphens: auto; }
+.ask-md-table td:first-child, .ask-md-table th:first-child { min-width: 150px; }
+
+/* One-meeting picker */
+.ask-meeting-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 300px; overflow-y: auto; }
+.ask-meeting-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; text-align: left; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+.ask-meeting-list button:hover, .ask-meeting-list button:focus-visible, .ask-meeting-list button[aria-pressed="true"] { background: var(--mantine-color-default-hover); }
+.ask-meeting-list .ask-muted { font-size: 12px; }
+.ask-meeting-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }

@@ -52,9 +52,11 @@ export type AskSource = {
   speaker: string | null;
   /** The excerpt shown to the user (trimmed transcript text or the item's quote). */
   excerpt: string;
-  kind: 'transcript' | 'decision' | 'commitment' | 'suggestion' | 'pain_point' | 'summary' | 'delivery';
+  kind: 'transcript' | 'decision' | 'commitment' | 'suggestion' | 'pain_point' | 'summary' | 'delivery' | 'file';
   /** Fathom playback link at this moment (https://fathom.video/...?...timestamp=N), or null when unknown. */
   url: string | null;
+  /** kind 'file': the shared document this excerpt comes from (meetingTitle is the file name, time the page). */
+  documentId?: string;
 };
 
 /** What the answer could and could not see. Shown under every answer. */
@@ -166,6 +168,7 @@ export type AskStreamEvent =
  *   GET  /api/ask/facets                       -> AskFacets
  *   GET  /api/ask/people?q=jan&limit=8         -> { people: AskPerson[] }  (name/email autocomplete, best matches first;
  *                                                  empty q = people met most often and most recently)
+ *   GET  /api/ask/meetings?q=acme&limit=20     -> { meetings: AskMeetingRef[] }  (pick one meeting; newest first)
  *   POST /api/ask/scope        {filter}        -> AskScope
  *   GET  /api/ask/threads                      -> { threads: AskThreadSummary[] }
  *   POST /api/ask/threads      {title?, filter?} -> AskThread

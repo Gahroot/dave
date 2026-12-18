@@ -77,7 +77,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
   };
   const feedback = <div role="status" tabIndex={-1} ref={heading} hidden={!message} className="feedback-line">{message}{lastId && <Button ml="xs" variant="default" size="xs" disabled={!!busyId} onClick={() => void resolve(lastId, "undo")}>Undo last action</Button>}</div>;
   const rowHref = (row: InboxRow) => row.source === "agent" ? routeLink("agents", { return: route }, row.id) : routeLink("queue", { filter: navigation.filter, page: page ? String(page + 1) : null, [row.source === "request" ? "item" : "delivery"]: row.id });
-  const markText = (row: InboxRow) => row.source === "request" ? rowSource(row) : `${rowSource(row)} · ${rowSpec(row).label}`;
+  const markText = (row: InboxRow) => row.source === "request" ? rowSource(row) : `${rowSource(row)}, ${rowSpec(row).label}`;
   /** In a shared group, a member only shows the parts of the sub-line that differ from the group's. */
   const renderRow = (row: InboxRow, group: { lead: InboxRow; sharedReason: boolean } | null) => {
     const spec = rowSpec(row);
@@ -111,7 +111,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
   </Stack>;
   return <Stack gap="md">
     <Group justify="space-between" wrap="wrap"><div tabIndex={-1} data-workspace-heading><PageHeader title="Inbox" /></div><Button variant="subtle" color="dark" leftSection={<History size={16} aria-hidden="true" />} aria-pressed={historyOpen} onClick={() => { setHistoryOpen(v => !v); setPage(0); }}>History / snoozed ({history.length})</Button></Group>
-    {!historyOpen && <NextBestAction action={topAction} href={a => a.row ? rowHref(a.row) : routeLink("queue", { delivery: a.gap!.projectId })} />}
+    {!historyOpen && <details className="quiet-details"><summary>Inbox actions and drafts</summary><NextBestAction action={topAction} href={a => a.row ? rowHref(a.row) : routeLink("queue", { delivery: a.gap!.projectId })} /></details>}
     {!historyOpen && <RoadmapPanel roadmaps={source.roadmaps} />}
     <div className="count-strip" role="group" aria-label="What this inbox covers">
       <StatusMark spec={FRESHNESS.checked}><strong>{coverage?.checked ?? 0}</strong> checked</StatusMark>
@@ -124,7 +124,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
         <p><StatusMark spec={FRESHNESS.unavailable} /> DAVE could not read it. It may still need you.</p>
         <p>{rows.length} items are loaded in this inbox.</p>
       </HelpTip>
-      {!!coverage?.waitingOutsideCap && <a className="coverage-link count-strip-end" href="#projects?waiting=1" aria-label="View waiting projects">{coverage.waitingOutsideCap} waiting projects outside the scan <ArrowRight size={14} aria-hidden="true" /></a>}
+      {!!coverage?.waitingOutsideCap && <a className="coverage-link count-strip-end" href="#projects?waiting=1" aria-label="View waiting projects">{coverage.waitingOutsideCap} waiting projects outside the scan</a>}
     </div>
     {status.agentsCapped && <Text size="sm" c="dimmed">Agent counts cover the latest 200 loaded runs.</Text>}
     {status.unavailable.map(name => <Alert key={name} color="red" title={`${name === "agents" ? "Agent attention" : "Delivery list"} unavailable`} role="alert">{source.errors[name as keyof typeof source.errors]} Any retained rows may be stale. Other sources remain available. <Button variant="subtle" color="dark" size="xs" leftSection={<RefreshCw size={14} aria-hidden="true" />} onClick={source.retry}>Retry source reads</Button></Alert>)}
@@ -151,7 +151,7 @@ export function TodayView({ portfolio, busyId, onResolve, onSeen, actions, pause
               })}
             </section>;
           })}
-          {!visible.length && <div className="app-panel"><EmptyState title={page > 0 ? "No items on this page" : rows.length ? "Nothing matches this filter" : "Inbox zero. DAVE is impressed."} mood={rows.length || page > 0 ? "idle" : "happy"} action={page > 0 ? <Button variant="subtle" color="dark" onClick={() => setPage(0)}>First page</Button> : undefined}>Unchecked or unavailable projects may still need you.</EmptyState></div>}
+          {!visible.length && <div className="app-panel"><EmptyState title={page > 0 ? "No items on this page" : rows.length ? "Nothing matches this filter" : "Your inbox is clear"} mood={rows.length || page > 0 ? "idle" : "happy"} action={page > 0 ? <Button variant="subtle" color="dark" onClick={() => setPage(0)}>First page</Button> : undefined}>Unchecked or unavailable projects may still need you.</EmptyState></div>}
           {(filtered.length > PAGE_SIZE || page > 0) && <Group p="sm" gap="xs"><Text size="sm" mr="sm">Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))}</Text><Button variant="subtle" color="dark" leftSection={<ChevronLeft size={16} aria-hidden="true" />} disabled={!page} onClick={() => setPage(p => p - 1)}>Previous</Button><Button variant="subtle" color="dark" rightSection={<ChevronRight size={16} aria-hidden="true" />} disabled={(page + 1) * PAGE_SIZE >= filtered.length} onClick={() => setPage(p => p + 1)}>Next</Button></Group>}
         </div>
       </div>

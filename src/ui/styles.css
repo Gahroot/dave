@@ -628,8 +628,8 @@ p.inbox-cluster-note { display: flex; flex-wrap: wrap; align-items: center; gap:
 /* Sidebar: a soft tinted column with DAVE at the top. */
 .workspace-sidebar { background: linear-gradient(180deg, #eef2fb 0, #f4f5f9 260px, #f5f6f8 100%); }
 .workspace-brand { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 16px; }
-.workspace-brand-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone-blue); box-shadow: 0 0 0 3px rgba(24, 89, 183, .15); animation: brand-breathe 4s ease-in-out infinite; }
-@keyframes brand-breathe { 50% { box-shadow: 0 0 0 6px rgba(24, 89, 183, .05); } }
+.workspace-brand-logo { display: block; flex: none; }
+.mobile-brand { display: inline-flex; align-items: center; gap: 6px; }
 .shell-buddy { display: flex; align-items: center; gap: 10px; margin: 0 4px 20px; padding: 8px 10px 8px 6px; border-radius: 12px; background: rgba(255, 255, 255, .7); border: 1px solid var(--panel-border, #e0e4ea); }
 .shell-buddy .dave-mascot { flex: none; }
 .shell-buddy-text { display: grid; min-width: 0; line-height: 1.25; }
@@ -658,8 +658,8 @@ p.inbox-cluster-note { display: flex; flex-wrap: wrap; align-items: center; gap:
 .workspace-ambient::after { inset-inline-end: -12%; top: -200px; background: radial-gradient(closest-side, var(--aurora-b), transparent); animation-duration: 36s; animation-direction: alternate-reverse; }
 @keyframes aurora-drift { to { transform: translate3d(8%, 40px, 0) scale(1.08); } }
 :root[data-page-hidden="true"] .workspace-ambient::before, :root[data-page-hidden="true"] .workspace-ambient::after,
-:root[data-page-hidden="true"] .workspace-brand-dot, :root[data-motion="calm"] .workspace-ambient::before,
-:root[data-motion="calm"] .workspace-ambient::after, :root[data-motion="calm"] .workspace-brand-dot { animation-play-state: paused; animation: none; }
+:root[data-motion="calm"] .workspace-ambient::before,
+:root[data-motion="calm"] .workspace-ambient::after { animation-play-state: paused; animation: none; }
 .workspace-header { position: relative; background: rgba(255, 255, 255, .82); backdrop-filter: saturate(1.4) blur(8px); }
 
 /* Page enter: content rises in, the first panels and rows stagger once. */
@@ -711,7 +711,7 @@ p.inbox-cluster-note { display: flex; flex-wrap: wrap; align-items: center; gap:
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-ambient, .workspace-nav-indicator { transition: none; }
-  .workspace-ambient::before, .workspace-ambient::after, .workspace-brand-dot, .dave-skeleton-line { animation: none; }
+  .workspace-ambient::before, .workspace-ambient::after, .dave-skeleton-line { animation: none; }
 }
 @media (forced-colors: active) {
   .workspace-ambient { display: none; }

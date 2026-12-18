@@ -63,6 +63,10 @@ it("serves Ask meetings behind the request guard and streams a grounded answer a
   expect(saved.messages).toHaveLength(2);
   expect((await app.inject({ url: "/api/ask/threads/at-000000000000000000000000", headers })).statusCode).toBe(404);
   expect((await post("/api/ask/scope", { filter: { companies: ["acme.com"] } })).json()).toMatchObject({ total: 1, searchable: 1 });
+  // Talking to one meeting: find it, then scope by its recording id.
+  expect((await app.inject({ url: "/api/ask/meetings?q=launch", headers })).json().meetings.map((m: { recordingId: string }) => m.recordingId)).toEqual(["555"]);
+  expect((await app.inject({ url: "/api/ask/meetings?q=launch%20nothing", headers })).json().meetings).toEqual([]);
+  expect((await post("/api/ask/scope", { filter: { recordingIds: ["555"] } })).json()).toMatchObject({ total: 1 });
   const finding = (await post("/api/ask/findings", { title: "Launch", messageId: events[3].message.id })).json();
   expect(finding.sources).toHaveLength(1);
   // Exports land in the fixture home's Downloads, never overwrite, and only DAVE's own files can be opened.

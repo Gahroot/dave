@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "./index.ts";
 import { semanticGoal } from "../model/delivery-progress.ts";
+import { isOpenAIModel } from "../providers/models.ts";
 import type { CompletionReport, DeliveryEvent, DeliveryGoal, DeliveryPlanDraft, DeliveryState, MilestoneDefinition } from "../model/delivery-schema.ts";
 
 export class DeliveryError extends Error {
@@ -31,7 +32,7 @@ function validateGoal(goal: DeliveryGoal): void {
   keys(goal, ["goal", "intendedUser", "workflow", "stage", "provider", "model", "consent"]);
   text(goal.goal, 4000); text(goal.intendedUser, 1000); text(goal.workflow, 4000); text(goal.stage, 1000);
   requireValue((goal.provider === null && goal.model === null) ||
-    (goal.provider === "openai" && goal.model === "gpt-6-astra") ||
+    (goal.provider === "openai" && isOpenAIModel(goal.model)) ||
     (goal.provider === "claude" && ["claude-fable-5-1", "claude-opus-5"].includes(goal.model ?? "")), "Unsupported planning provider/model");
   if (goal.consent !== null) {
     keys(goal.consent, ["fingerprint", "categories"]);

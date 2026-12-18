@@ -243,6 +243,19 @@ export function meetingRef(m: MeetingMeta, ownerEmail: string): AskMeetingRef {
   return { recordingId: m.recordingId, title: m.title, at: m.at, companies: companiesOf(m), participants: [...new Set(people)].slice(0, 12), projectName: m.projectName, searchable: m.searchable, url: m.url };
 }
 
+/** Meetings for the one-meeting picker, newest first. Every typed word must match the title, a person, a company or the date. */
+export function findMeetings(meetings: readonly MeetingMeta[], ownerEmail: string, query: string, limit = 20): AskMeetingRef[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const out: AskMeetingRef[] = [];
+  for (let i = meetings.length - 1; i >= 0 && out.length < limit; i--) {
+    const m = meetings[i]!;
+    const ref = meetingRef(m, ownerEmail);
+    const hay = [m.title, m.at.slice(0, 10), ...ref.participants, ...ref.companies, ...m.attendees.map(a => a.email ?? ''), m.projectName ?? ''].join(' ').toLowerCase();
+    if (words.every(w => hay.includes(w))) out.push(ref);
+  }
+  return out;
+}
+
 /**
  * People the owner has met, for the address-book style autocomplete. Merged by email
  * (a name seen without an email joins the emailed person with the same name), ranked

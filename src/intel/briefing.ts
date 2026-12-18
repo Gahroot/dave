@@ -15,6 +15,8 @@ export type BriefingInput = {
   db: Db;
   now: Date;
   state: NextState;
+  attention: Briefing["attention"];
+  attentionPlan: Briefing["attentionPlan"];
   decisionsWaiting: number;
   progress: (query: { since?: string; projectId?: string; limit?: number }) => ProgressReport[];
   /** Already validated ISO timestamp. */
@@ -55,6 +57,7 @@ export function buildBriefing(input: BriefingInput): Briefing {
   const briefing: Briefing = {
     generatedAt, since: window.since, sinceSource: window.sinceSource,
     next: state.action, alsoReady: state.queue.slice(1, 1 + ALSO_READY_MAX), progress,
+    attention: input.attention, attentionPlan: input.attentionPlan,
     decisionsWaiting: input.decisionsWaiting,
     changedSince: {
       objectiveChanges: count(db, "SELECT COUNT(*) AS n FROM intel_changes WHERE kind='objective_changed' AND at > ?", window.since),

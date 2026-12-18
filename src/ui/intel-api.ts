@@ -46,6 +46,7 @@ export type FinishLineResult = { added: number; skipped: number; intel: ProjectI
 export type NoteResult = { note: DirectionNote; intel: ProjectIntel };
 
 export const intelApi = {
+  file: (id: string, revision: string, op: string, value?: string) => call<ProjectIntel>("POST", `/api/intel/projects/${enc(id)}/brief`, { revision, op, value }),
   focus: (signal?: AbortSignal) => call<FocusState>("GET", "/api/intel/focus", undefined, signal),
   project: (id: string, signal?: AbortSignal) => call<ProjectIntel>("GET", `/api/intel/projects/${enc(id)}`, undefined, signal),
   reconcile: (projectId?: string, signal?: AbortSignal) => call<FocusState>("POST", "/api/intel/reconcile", projectId ? { projectId } : {}, signal, 120_000),

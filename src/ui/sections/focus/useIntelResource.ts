@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { deliveryApi } from "../../delivery-api.ts";
 import { DATA_CHANGED_EVENT, type DataChangedDetail } from "../../../voice/types.ts";
 
 const POLL_MS = 60_000;
@@ -36,7 +37,24 @@ export function useIntelResource<T>(load: (signal: AbortSignal) => Promise<T>, k
     if (paused) return;
     const tick = () => { if (document.visibilityState === "visible") { background.current = true; reload(); } };
     const timer = window.setInterval(tick, POLL_MS);
-    return () => window.clearInterval(timer);
+    // Query just a counter between full refreshes. A changed result uses the normal edit-safe path.
+    const ac = new AbortController();
+    let revision: number | undefined;
+    let pendingRequest=false;
+    const check=async()=>{
+      if(pendingRequest || document.visibilityState!=='visible') return;
+      pendingRequest=true;
+      try {
+        const value=await deliveryApi<{revision:number}>('/api/intel/work/revision',undefined,ac.signal);
+        if(!ac.signal.aborted && revision!==undefined && value.revision!==revision) tick();
+        revision=value.revision;
+      } catch { /* the full read still runs on its own schedule */ }
+      finally { pendingRequest=false; }
+    };
+    void check();
+    const watcher=window.setInterval(()=>void check(),3000);
+    document.addEventListener('visibilitychange',tick);
+    return () => { ac.abort(); window.clearInterval(timer); window.clearInterval(watcher); document.removeEventListener('visibilitychange',tick); };
   }, [paused, reload]);
 
   useEffect(() => {

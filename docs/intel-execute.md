@@ -127,3 +127,8 @@ node --experimental-strip-types scripts/e2e-fixture-server.ts
 `test/proposals.test.ts`, `test/play-evidence.test.ts`, `test/agent-retirement.test.ts`,
 `test/e2e-fixture-server.test.ts`, `test/no-execution-through-play.test.ts` (src never references the Play HTTP API, its token, `service.json`,
 `operators.json` or the engine lock) and `test/no-execution-through-pew.test.ts`.
+
+## Commitment polling
+
+See [DAVE → PEW attention](intel-attention.md) for focus and briefing snapshots, deadline and decision precedence,
+recheck and deduplication rules, and the DAVE-only phone evidence path.

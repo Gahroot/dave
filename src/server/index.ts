@@ -9,6 +9,7 @@ import { repo as makeRepo } from "../db/repo.ts";
 import { registerRoutes } from "./routes.ts";
 import { providerService, type ProviderService } from "../providers/index.ts";
 import { registerProviderRoutes } from "./provider-routes.ts";
+import { registerModelRoutes } from "./model-routes.ts";
 import { registerDeliveryRoutes } from "./delivery-routes.ts";
 import { registerAgentHistoryRoutes } from "./agent-routes.ts";
 import { registerProposalRoutes } from "./proposal-routes.ts";
@@ -57,6 +58,7 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   app.addHook("onClose", async () => { db.close(); });
   app.addHook("onClose", async () => { providers.close(); });
   registerProviderRoutes(app, providers);
+  registerModelRoutes(app, db);
   registerDeliveryRoutes(app, db, providers.inference);
   // The retired Agent desk: read-only history; leftover queued/active runs are closed once at startup.
   try { registerAgentHistoryRoutes(app, db); }
@@ -70,6 +72,7 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   // Linked work events (EZ Coder runs, commits, merged PRs) feed code evidence; every re-rank is logged in the ledger.
   const intel = intelService(db, {
     latest: () => repo.latest(), latestRevision: () => repo.latestRevision(), onCommitmentRejected: (ids) => dropRejectedPromises(ids),
+    play: (): import("../work/play-evidence.ts").PlayEvidence[] => work.playSnapshot(),
     workEvidence: (projectId) => readWorkEvidence(db, projectId, new Date()),
     onRecommendations: (snapshot) => ledger.observe(snapshot),
   });
@@ -127,6 +130,11 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
       if (state.openai.storage !== "keychain" || state.operation?.status === "pending") return;
       providers.restore("keychain");
       for (let i = 0; i < 50 && providers.status().openai.state === "connecting"; i++) await new Promise((r) => setTimeout(r, 100));
+    },
+    // Files shared in a chat use the same document store as Talk to DAVE (created further down; used only per request).
+    files: {
+      settled: (id) => documents.settled(id),
+      read: (id, opts) => documents.read(id, { offset: opts.offset ?? 0 }),
     },
     ...options.ask,
   });

@@ -1,6 +1,7 @@
 import type { Db } from '../db/index.ts';
 import type { FathomMeeting, FathomTranscriptEntry } from './fathom-client.ts';
 import { DEFAULT_INSTRUCTIONS, isLegacyDefaultInstructions } from './prompt.ts';
+import { companiesOf } from '../ask/retrieve.ts';
 import { effectiveStrength, type Strength, type StrengthSource } from './obligation.ts';
 import type {
   FeatureIdea, HistoryDays, ItemKind, ItemStatus, ItemStatusSource, MeetingAttendee, MeetingCounts, MeetingDetail,
@@ -56,7 +57,7 @@ const MEETING_COLUMNS = `m.recording_id, m.title, m.calendar_title, m.url, m.sha
   m.transcript_next_at, m.status, m.skip_reason, m.error, m.project_id, m.project_source, m.first_seen_at, m.updated_at`;
 
 const ITEM_SELECT = `SELECT i.*, m.title AS meeting_title, COALESCE(m.started_at, m.created_at) AS meeting_at, m.url AS meeting_url,
-  p.name AS project_name
+  m.attendees_json AS meeting_attendees_json, m.companies_json AS meeting_companies_json, p.name AS project_name
   FROM meeting_items i JOIN meetings m ON m.recording_id = i.recording_id LEFT JOIN projects p ON p.id = i.project_id`;
 
 export type StoredMeeting = Omit<MeetingRow, 'headline' | 'analyzedAt' | 'staleInstructions' | 'counts' | 'projectName'> & {
@@ -152,6 +153,7 @@ export function mapItem(r: Row): MeetingItem {
     meetingTitle: String(r.meeting_title ?? ''),
     meetingAt: String(r.meeting_at ?? ''),
     meetingUrl: str(r.meeting_url),
+    companies: companiesOf({ companies: strings(r.meeting_companies_json), attendees: attendeesOf(r.meeting_attendees_json) }),
   };
 }
 

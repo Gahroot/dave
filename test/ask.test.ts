@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openDb, type Db } from '../src/db/index.ts';
+import { openDb, SCHEMA_VERSION, type Db } from '../src/db/index.ts';
 import type { FathomClient, FathomMeeting, FathomTranscriptEntry } from '../src/meetings/fathom-client.ts';
 import { createFathomClient } from '../src/meetings/fathom-client.ts';
 import { meetingStore, type MeetingStore } from '../src/meetings/store.ts';
@@ -331,7 +331,7 @@ it('upgrades a v16 database to 17 with the Ask tables and keeps meetings', () =>
     DROP TABLE meeting_library_state; ALTER TABLE meetings DROP COLUMN companies_json; ALTER TABLE meetings DROP COLUMN fathom_summary; UPDATE schema_meta SET version = 16;`);
   db.close();
   db = openDb(home);
-  expect(db.prepare('SELECT version FROM schema_meta').get()).toEqual({ version: 17 });
+  expect(db.prepare('SELECT version FROM schema_meta').get()).toEqual({ version: SCHEMA_VERSION });
   expect(db.prepare("SELECT recording_id, companies_json, fathom_summary FROM meetings").all()).toEqual([{ recording_id: '77', companies_json: '[]', fathom_summary: null }]);
   expect(fs.readdirSync(path.join(home, 'backups')).some(f => f.startsWith('v16-'))).toBe(true);
   store = meetingStore(db);
@@ -384,5 +384,53 @@ describe('speakers count as attendees', () => {
     // Devices are not people, and the owner never shows up as a suggestion.
     expect(people(all, 'dave@studio.dev', 'iphone', 5, Date.parse(T0))).toEqual([]);
     expect(people(all, 'dave@studio.dev', 'dave', 5, Date.parse(T0))).toEqual([]);
+  });
+});
+
+describe('files shared in a chat', () => {
+  const sow = { id: 'aaaaaaaaaaaaaaaa', name: 'Acme SOW.pdf', kind: 'pdf', pages: 2, textState: 'ready' };
+  const text = 'Statement of work for Acme.\fPayment of $60k is due on sign-off of the pilot.';
+  const files = (reads: string[] = []) => ({
+    settled: async (id: string) => id === sow.id ? sow : null,
+    read: (id: string, o: { offset?: number }) => { reads.push(id); const off = o.offset ?? 0; const end = Math.min(text.length, off + 30); return id === sow.id ? { text: text.slice(off, end), nextOffset: end < text.length ? end : null } : null; },
+  });
+
+  it('cites an attached file next to meetings, keeps it for follow-ups, and stores it on the user turn', async () => {
+    seedCorpus();
+    const calls: InferenceRequest[] = [];
+    const ask = createAskService(db, { inference: fakeInference(req => {
+      const ref = /\[(E\d+)\] p\. 2:/.exec(req.user)?.[1] ?? 'E0';
+      return `The SOW says $60k [${ref}].`;
+    }, calls), openAIConnected: () => true, now: () => new Date(T0), files: files() });
+    const thread = ask.createThread({ filter: { companies: ['Acme Corp'] } });
+    const message = await ask.ask(thread.id, { text: 'Does the SOW payment match the pricing cap?', attachments: [sow.id] }, () => undefined);
+    expect(calls[0]!.user).toContain('## Shared file: Acme SOW.pdf (pdf, 2 pages');
+    expect(calls[0]!.user).toContain('p. 2: Payment of $60k is due on sign-off of the pilot.');
+    expect(calls[0]!.user).toContain('pricing cap is now eighty thousand');
+    expect(message.sources).toEqual([expect.objectContaining({ kind: 'file', documentId: sow.id, meetingTitle: 'Acme SOW.pdf', time: 'p. 2' })]);
+    expect(message.coverage?.notes[0]).toBe('Includes 1 shared file: Acme SOW.pdf.');
+    const user = ask.thread(thread.id).messages[0]!;
+    expect(user.sources).toEqual([expect.objectContaining({ kind: 'file', documentId: sow.id, meetingTitle: 'Acme SOW.pdf' })]);
+
+    // The follow-up has no attachment but still sees the file.
+    await ask.ask(thread.id, { text: 'When is that payment due?' }, () => undefined);
+    expect(calls[1]!.user).toContain('Shared file: Acme SOW.pdf');
+  });
+
+  it('rejects bad or unknown attachments before answering', async () => {
+    const ask = createAskService(db, { inference: fakeInference(() => 'x'), openAIConnected: () => true, files: files() });
+    const thread = ask.createThread({});
+    await expect(ask.ask(thread.id, { text: 'q', attachments: ['../etc'] }, () => undefined)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(ask.ask(thread.id, { text: 'q', attachments: ['bbbbbbbbbbbbbbbb'] }, () => undefined)).rejects.toMatchObject({ statusCode: 404 });
+    const noFiles = createAskService(db, { inference: fakeInference(() => 'x'), openAIConnected: () => true });
+    await expect(noFiles.ask(noFiles.createThread({}).id, { text: 'q', attachments: [sow.id] }, () => undefined)).rejects.toBeInstanceOf(AskError);
+    expect(ask.thread(thread.id).messages).toEqual([]);
+  });
+
+  it('answers from a file alone when there are no meetings', async () => {
+    const ask = createAskService(db, { inference: fakeInference(() => 'It is a SOW [E1].'), openAIConnected: () => true, files: files() });
+    const m = await ask.ask(ask.createThread({}).id, { text: 'What is this?', attachments: [sow.id] }, () => undefined);
+    expect(m.status).toBe('complete');
+    expect(m.sources[0]).toMatchObject({ kind: 'file', time: 'p. 1' });
   });
 });

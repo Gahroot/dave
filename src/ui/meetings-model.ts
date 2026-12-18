@@ -142,3 +142,90 @@ export function meetingDays<T extends { startedAt: string | null; createdAt: str
     label: day === "unknown" ? "Date unknown" : shortDay(day) && new Date(`${day}T12:00:00`).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }),
   }));
 }
+
+/** How far back the promise and ask lists look, by when the meeting happened (local calendar days). */
+export type ItemWindow = "today" | "week" | "month" | "all";
+export const ITEM_WINDOWS: readonly { id: ItemWindow; label: string; phrase: string }[] = [
+  { id: "today", label: "Today", phrase: "today" },
+  { id: "week", label: "7 days", phrase: "in the last 7 days" },
+  { id: "month", label: "30 days", phrase: "in the last 30 days" },
+  { id: "all", label: "All time", phrase: "all time" },
+];
+const WINDOW_DAYS: Record<Exclude<ItemWindow, "all">, number> = { today: 0, week: 6, month: 29 };
+
+/** The first local instant inside the window, or null for all time. */
+export function windowStart(window: ItemWindow, now: Date): Date | null {
+  if (window === "all") return null;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  start.setDate(start.getDate() - WINDOW_DAYS[window]);
+  return start;
+}
+
+const haystack = (i: Pick<MeetingItem, "companies" | "meetingTitle" | "projectName" | "text" | "deliverable" | "speaker">): string =>
+  [...i.companies, i.meetingTitle, i.projectName ?? "", i.text, i.deliverable ?? "", i.speaker].join("\n").toLowerCase();
+
+/** Every word of the search must appear in the item's companies, meeting, project, wording or speaker. */
+export function matchesSearch(item: Pick<MeetingItem, "companies" | "meetingTitle" | "projectName" | "text" | "deliverable" | "speaker">, search: string): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = haystack(item);
+  return words.every(w => text.includes(w));
+}
+
+export function inWindow(meetingAt: string, window: ItemWindow, now: Date): boolean {
+  const start = windowStart(window, now);
+  if (!start) return true;
+  const at = Date.parse(meetingAt);
+  return !Number.isNaN(at) && at >= start.getTime();
+}
+
+/** Items from meetings in the window that match the search. */
+export function filterItems<T extends MeetingItem>(items: readonly T[], filter: { window: ItemWindow; search: string }, now: Date): T[] {
+  return items.filter(i => inWindow(i.meetingAt, filter.window, now) && matchesSearch(i, filter.search));
+}
+
+/** How many items each window would show for this search, for the window buttons. */
+export function windowCounts(items: readonly MeetingItem[], search: string, now: Date): Record<ItemWindow, number> {
+  const out = { today: 0, week: 0, month: 0, all: 0 } as Record<ItemWindow, number>;
+  for (const i of items) {
+    if (!matchesSearch(i, search)) continue;
+    for (const w of ITEM_WINDOWS) if (inWindow(i.meetingAt, w.id, now)) out[w.id] += 1;
+  }
+  return out;
+}
+
+/** Companies and projects behind these items, most items first, for one-click filter chips. Case-insensitive, first spelling kept.
+ * Projects count too: many calls ("Impromptu Zoom Meeting") have no company attached but are filed under a project. */
+export function companyChoices(items: readonly Pick<MeetingItem, "companies" | "projectName">[], max = 8): { name: string; count: number }[] {
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const i of items) for (const c of new Set([...i.companies, i.projectName ?? ""].map(x => x.trim()).filter(Boolean))) {
+    const key = c.toLowerCase();
+    const entry = counts.get(key) ?? { name: c, count: 0 };
+    entry.count += 1; counts.set(key, entry);
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, max);
+}
+
+/** Items grouped under their meeting, newest meeting first, in the order they were said. */
+export function itemsByMeeting<T extends MeetingItem>(items: readonly T[]): { recordingId: string; title: string; at: string; url: string | null; companies: string[]; items: T[] }[] {
+  const groups = new Map<string, { recordingId: string; title: string; at: string; url: string | null; companies: string[]; items: T[] }>();
+  for (const i of items) {
+    const g = groups.get(i.recordingId) ?? { recordingId: i.recordingId, title: i.meetingTitle, at: i.meetingAt, url: i.meetingUrl, companies: i.companies, items: [] };
+    g.items.push(i); groups.set(i.recordingId, g);
+  }
+  return [...groups.values()]
+    .map(g => ({ ...g, items: [...g.items].sort((a, b) => a.atSeconds - b.atSeconds || a.id.localeCompare(b.id)) }))
+    .sort((a, b) => b.at.localeCompare(a.at) || a.recordingId.localeCompare(b.recordingId));
+}
+
+/** "3 promises from 2 meetings today with “triten”" — one plain line saying what the list covers. */
+export function filterSummary(shown: number, meetings: number, noun: [string, string], window: ItemWindow, search: string): string {
+  const what = `${shown} ${shown === 1 ? noun[0] : noun[1]}`;
+  const from = shown ? ` from ${meetings} meeting${meetings === 1 ? "" : "s"}` : "";
+  const when = ITEM_WINDOWS.find(w => w.id === window)?.phrase ?? "";
+  const q = search.trim() ? ` matching “${search.trim()}”` : "";
+  return `${what}${from} ${when}${q}`;
+}
+
+export const parseWindow = (value: unknown): ItemWindow =>
+  value === "today" || value === "week" || value === "month" || value === "all" ? value : "week";

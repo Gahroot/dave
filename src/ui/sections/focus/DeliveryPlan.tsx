@@ -108,8 +108,8 @@ export function FinishLineSummary({ data, now }: { data: ProjectIntel; now: numb
             <p>70 or more reads far behind (red), 40 to 69 behind (amber), under 40 on pace (blue).</p>
           </HelpTip>
         </div>
-        <p className={data.outcome ? "finish-outcome" : "finish-outcome is-missing"}>{data.outcome ? data.outcome.desiredOutcome : "Not written down yet. Until you confirm it, DAVE suggests no tasks."}</p>
-        <Text size="sm" c="dimmed">{target}{p.startDate ? ` · Started ${p.startDate}` : ""}</Text>
+        <p className={data.outcome ? "finish-outcome" : "finish-outcome is-missing"}>{data.outcome ? data.outcome.desiredOutcome : "Confirm the finish line to track overall progress. Individual commitments are shown separately."}</p>
+        <Text size="sm" c="dimmed">{target}{p.startDate ? `, Started ${p.startDate}` : ""}</Text>
       </div>
       <div className="finish-panel-side">
         <DoneMeter progress={p} />
@@ -226,7 +226,7 @@ function MoveRow({ m, data, busy, run, reveal }: PlanProps & { m: Move }) {
     }
   }
   return <PlanRow id={revealId(key)} tone={railTone(spec.tone)} lead={<StatusTile spec={spec} />} title={m.title}
-    sub={<><span className={`plan-kind tone-${spec.tone}`}>{spec.label}</span> · {m.why}</>} actions={actions} more={more} />;
+    sub={<><span className={`plan-kind tone-${spec.tone}`}>{spec.label}</span>, {m.why}</>} actions={actions} more={more} />;
 }
 
 /** Inline goal edit. Saving a new goal resets the "Not right" count on the server. */
@@ -282,7 +282,7 @@ function TaskRow({ t, n, busy, run, onSend }: { t: SuggestedTask; n: number; bus
   const key = `sent:${t.itemId}`;
   const [goalOpen, setGoalOpen] = useState(false);
   return <PlanRow lead={<span className="num-tile" aria-hidden="true">{n}</span>} title={<><span className="visually-hidden">Task {n}: </span>{t.build}</>}
-    sub={<><span className={t.goalDrafted ? "tone-violet" : undefined}>{t.goal}</span>{t.goalDrafted && <span className="quiet-tag tone-violet"> · DAVE's draft</span>} · <span>{t.orderReason}</span></>}
+    sub={<><span className={t.goalDrafted ? "tone-violet" : undefined}>{t.goal}</span>{t.goalDrafted && <span className="quiet-tag tone-violet">, DAVE's draft</span>}, <span>{t.orderReason}</span></>}
     actions={<CopyText text={t.text} label={`Copy task ${n}`} size="xs" loading={busy === key} disabled={!!busy && busy !== key} onCopied={onSend} onMarkSent={onSend} />}
     more={<details className="quiet-details"><summary>Why, done when and the exact text</summary>
       <Stack gap={6} mt={6}>
@@ -311,7 +311,7 @@ export function Extras({ data, busy, run }: Omit<PlanProps, "reveal">) {
         const other: Lane = t.lane === "phase2" ? "extra" : "phase2";
         const spec = t.laneGuessed ? guessSpec(t.lane) : LANE[t.lane];
         return <PlanRow key={t.itemId} tone={t.laneGuessed ? "violet" : undefined} lead={<StatusTile spec={spec} />} title={t.build}
-          sub={<><span className={`plan-kind tone-${spec.tone}`}>{spec.label}</span> · {t.goal}</>}
+          sub={<><span className={`plan-kind tone-${spec.tone}`}>{spec.label}</span>, {t.goal}</>}
           actions={<>
             <Button size="xs" variant="default" loading={busy === key} disabled={!!busy && busy !== key} onClick={() => void run(key, () => intelApi.patchItem(t.itemId, { lane: "finish_line" }))}>Move to finish line</Button>
             <Button size="xs" variant="subtle" disabled={!!busy} onClick={() => void run(key, () => intelApi.patchItem(t.itemId, { lane: other }))}>{other === "phase2" ? "Phase 2" : "Extras"}</Button>

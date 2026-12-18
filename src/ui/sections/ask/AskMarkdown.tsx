@@ -77,6 +77,10 @@ const Caret = () => <span className="ask-caret" aria-hidden="true" />;
 
 const Block = memo(function Block({ block, sources, live }: { block: MdBlock; sources: ReadonlyMap<string, AskSource>; live: boolean }) {
   if (block.type === "heading") { const H = `h${Math.min(6, block.level + 2)}` as "h3"; return <H className="ask-md-heading"><Inline text={block.text} sources={sources} fade={live} />{live && <Caret />}</H>; }
+  if (block.type === "table") return <div className="ask-md-table"><table>
+    <thead><tr>{block.header.map((c, i) => <th key={i}><Inline text={c} sources={sources} /></th>)}</tr></thead>
+    <tbody>{block.rows.map((r, i) => <tr key={i}>{block.header.map((_, j) => <td key={j}><Inline text={r[j] ?? ""} sources={sources} fade={live && i === block.rows.length - 1} /></td>)}</tr>)}</tbody>
+  </table>{live && <Caret />}</div>;
   if (block.type === "code") return <pre className="ask-md-code"><code>{block.text}</code>{live && <Caret />}</pre>;
   if (block.type === "list") { const L = block.ordered ? "ol" : "ul"; return <L>{block.items.map((item, i) => { const last = live && i === block.items.length - 1; return <li key={i}><Inline text={item} sources={sources} fade={last} />{last && <Caret />}</li>; })}</L>; }
   return <p><Inline text={block.text} sources={sources} fade={live} />{live && <Caret />}</p>;

@@ -67,6 +67,14 @@ export function registerIntelRoutes(app: FastifyInstance, intel: IntelService) {
     try { return intel.projectIntel(project(req.params.id)); } catch (e) { return fail(e, reply); }
   });
 
+  app.post<{ Params: { id: string } }>("/api/intel/projects/:id/brief", async (req, reply) => {
+    try {
+      const b = body(req, ['revision','op'], ['value']);
+      return intel.fileBrief(project(req.params.id), hex(text(b.revision,16)), oneOf(b.op,['combine','split','handed','return','verify','recall'] as const),
+        b.value === undefined ? undefined : text(b.value,1000));
+    } catch (e) { return fail(e,reply); }
+  });
+
   app.post("/api/intel/reconcile", async (req, reply) => {
     try {
       const b = body(req, [], ["projectId"]);

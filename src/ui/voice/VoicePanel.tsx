@@ -144,8 +144,8 @@ function CardView({ card }: { card: VoiceCard }) {
   </div>;
   if (card.kind === "copy") return <div className="voice-card voice-tone-blue">
     <strong>{card.copy.label}</strong><pre className="voice-copy-text">{card.copy.text}</pre>
-    <div className="voice-card-actions"><button type="button" className="voice-button voice-button-primary" disabled={card.state === "copied"} onClick={() => voice.copyCard(card.id)}><Copy size={16} aria-hidden="true" />{card.state === "copied" ? "Copied and marked sent" : "Copy for EZcoder"}</button></div>
-    {card.state === "failed" && <p className="voice-card-state">Could not copy or mark sent. Try again.</p>}
+    <div className="voice-card-actions"><button type="button" className="voice-button voice-button-primary" disabled={card.state === "copied"} onClick={() => voice.copyCard(card.id)}><Copy size={16} aria-hidden="true" />{card.state === "copied" ? "Copied" : "Copy for EZcoder"}</button></div>
+    {card.state === "failed" && <p className="voice-card-state">Could not copy. Select the text above to copy it manually.</p>}
   </div>;
   return <DocumentCard id={card.id} document={card.document} imageSent={card.imageSent} />;
 }
@@ -165,7 +165,8 @@ function DocumentCard({ id, document: doc, imageSent }: { id: string; document: 
     <div>
       <strong>{doc.name}</strong>
       <p>{[doc.kind.toUpperCase(), doc.pages ? `${doc.pages} page${doc.pages === 1 ? "" : "s"}` : null, doc.textState === "ready" ? "text read" : doc.textState === "pending" ? "reading text…" : "no text", imageSent ? "image sent" : null].filter(Boolean).join(" · ")}</p>
-      <button type="button" className="voice-button" disabled={voice.state.phase !== "live"} onClick={() => voice.askAbout(id)}>Ask DAVE about it</button>
+      {voice.state.phase !== "live" && <p className="voice-card-state">DAVE sees it as soon as you start talking.</p>}
+      <button type="button" className="voice-button" disabled={voice.state.phase === "ending"} onClick={() => voice.askAbout(id)}>{voice.state.phase === "live" ? "Ask DAVE about it" : "Talk about it"}</button>
     </div>
   </div>;
 }

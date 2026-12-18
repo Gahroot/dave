@@ -13,7 +13,9 @@ import {
 import { MAX_EXTRACTIONS, type MeetingStore, type StoredMeeting } from './store.ts';
 import { assignRole, MAX_PIECE_BYTES, normalizeTranscript, splitTurns, turnLine, type Identity, type Turn } from './transcript.ts';
 import type { ItemKind, MeetingSummary } from './types.ts';
+import { modelSettings } from '../providers/model-settings.ts';
 
+/** The default; the owner's choice in model_settings ('meetings') wins. */
 export const MEETING_MODEL = 'gpt-6-astra';
 export const MEETING_CACHE_KEY = 'dave-meetings-v1';
 export const MEETING_TIMEOUT_MS = 300_000;
@@ -126,14 +128,14 @@ export function createExtractor(deps: ExtractDeps) {
   const requestBudget = deps.maxRequestBytes ?? MAX_REQUEST_BYTES;
   const pieceLimit = deps.maxPieceBytes ?? MAX_PIECE_BYTES;
 
-  const callModel = async (counter: { calls: number }, system: string, user: string, verify: VerifyContext, signal: AbortSignal): Promise<CallOutcome> => {
+  const callModel = async (counter: { calls: number }, model: string, system: string, user: string, verify: VerifyContext, signal: AbortSignal): Promise<CallOutcome> => {
     // One repair attempt on an unreadable answer.
     for (let attempt = 0; attempt < 2; attempt++) {
       counter.calls++;
       let raw: string;
       try {
         raw = await deps.infer({
-          model: MEETING_MODEL,
+          model,
           operationId: `meeting-${randomUUID()}`,
           system,
           user: attempt === 0 ? user : `${user}\n\nYour previous answer was not valid JSON in the required shape. Return only the JSON object, exactly as specified.`,
@@ -155,6 +157,8 @@ export function createExtractor(deps: ExtractDeps) {
     async analyze(recordingId: string, instructions: string, signal: AbortSignal): Promise<AnalysisResult> {
       const { store, db } = deps;
       const counter = { calls: 0 };
+      // Read once, so every piece of one meeting uses the same model.
+      const model = modelSettings(deps.db).get().meetings;
       const meeting: StoredMeeting | null = store.meeting(recordingId);
       if (!meeting) return { ok: false, error: 'no_transcript' };
       // Recorded as failed, so a meeting with nothing to read cannot hold up the automatic queue.
@@ -220,7 +224,7 @@ export function createExtractor(deps: ExtractDeps) {
         failure = null;
         for (const [i, piece] of pieces.entries()) {
           const part = pieces.length > 1 ? { index: i + 1, count: pieces.length } : null;
-          const outcome = await callModel(counter, system, request(piece.start, piece.end, part), { ...verifyBase, range: { start: piece.start, end: piece.end } }, signal);
+          const outcome = await callModel(counter, model, system, request(piece.start, piece.end, part), { ...verifyBase, range: { start: piece.start, end: piece.end } }, signal);
           if (!outcome.ok) { failure = outcome.error; break; }
           parts.push(outcome.value);
         }
@@ -274,7 +278,7 @@ export function createExtractor(deps: ExtractDeps) {
         const current = store.meeting(recordingId);
         if (!current || current.status === 'forgotten') return;
         db.prepare(`INSERT INTO meeting_extractions(id, recording_id, instructions_hash, transcript_hash, provider, model, summary_json, stats_json, created_at)
-          VALUES (?,?,?,?,?,?,?,?,?)`).run(extractionId, recordingId, instructionsHash(instructions), transcript.hash, 'openai', MEETING_MODEL, JSON.stringify(summary), JSON.stringify(stats), at);
+          VALUES (?,?,?,?,?,?,?,?,?)`).run(extractionId, recordingId, instructionsHash(instructions), transcript.hash, 'openai', model, JSON.stringify(summary), JSON.stringify(stats), at);
         db.prepare(`DELETE FROM meeting_extractions WHERE recording_id = ? AND id NOT IN (
           SELECT id FROM meeting_extractions WHERE recording_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`).run(recordingId, recordingId, MAX_EXTRACTIONS);
 

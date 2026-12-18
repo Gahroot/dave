@@ -524,6 +524,11 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       return store.items({ ...filter, limit: 500 });
     },
 
+    /** Polling intel must not trigger the legacy agent-run sync or its reconciliation callback. */
+    readItems(filter: { kinds: ItemKind[]; statuses: ItemStatus[] }): MeetingItem[] {
+      return store.items({ ...filter, limit: 500 });
+    },
+
     /** An editable Agent desk draft for a pain point's feature idea. Nothing is queued. */
     assignment(id: string): AssignmentDraft {
       const item = isItemId(id) ? store.item(id) : null;

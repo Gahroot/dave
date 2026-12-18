@@ -14,6 +14,7 @@ import { PageHeader, PanelHead } from "../components/WorkspacePrimitives.tsx";
 import { MeetingItemRow, type ItemAction } from "../components/MeetingItemRow.tsx";
 import { MeetingDetail } from "./MeetingDetail.tsx";
 import { MeetingInstructions } from "./MeetingInstructions.tsx";
+import { MeetingFilters, saveWindow, savedWindow, filteredView, type ItemFilter } from "./MeetingFilters.tsx";
 
 type Items = { promises: MeetingItem[]; asks: MeetingItem[] };
 const SECTIONS: readonly { id: MeetingSection; label: string }[] = [
@@ -32,6 +33,8 @@ export function MeetingsView({ route, paused = false, refreshedAt = null }: { ro
   const [items, setItems] = useState<Items | null>(null);
   const [meetings, setMeetings] = useState<MeetingRow[] | null>(null);
   const [celebrate, setCelebrate] = useState(""), [error, setError] = useState(""), [busyId, setBusyId] = useState<string | null>(null), [version, setVersion] = useState(0);
+  const [filter, setFilterState] = useState<ItemFilter>(() => ({ window: savedWindow(), search: "" }));
+  const setFilter = useCallback((next: ItemFilter) => { setFilterState(next); saveWindow(next.window); }, []);
   const lock = useRef(false);
   const reload = useCallback(() => setVersion(v => v + 1), []);
 
@@ -73,9 +76,23 @@ export function MeetingsView({ route, paused = false, refreshedAt = null }: { ro
 
   const connected = !!state?.key.saved && !!state.settings.connectedAt;
   // Ideas mentioned are not promises or asks: they stay on their meeting's page.
-  const promises = items ? firmOnly(items.promises) : [], asks = items ? firmOnly(items.asks) : [];
-  const promiseGroups = groupPromises(promises, new Date());
+  const allPromises = items ? firmOnly(items.promises) : [], allAsks = items ? firmOnly(items.asks) : [];
+  const now = new Date();
+  const promiseView = filteredView(allPromises, filter, now), askView = filteredView(allAsks, filter, now);
+  const promises = promiseView.shown, asks = askView.shown;
+  const promiseGroups = groupPromises(promises, now);
+  // Today and the last week read best as "this call, what I said"; longer windows by what is due.
+  const byMeeting = filter.window === "today" || filter.window === "week";
   const count = (id: MeetingSection) => id === "promises" ? promises.length : id === "asks" ? asks.length : id === "list" ? meetings?.length : undefined;
+  const meetingGroups = (groups: typeof promiseView.meetings, kindLabel: boolean) => groups.map(g => <section key={g.recordingId} className="meeting-group app-panel" aria-labelledby={`mtg-${g.recordingId}`}>
+    <header className="mt-meeting-head">
+      <a id={`mtg-${g.recordingId}`} className="mt-meeting-title" href={routeLink("meetings", { section: "list", rec: g.recordingId })}>{g.title || "Untitled meeting"}</a>
+      <span className="mt-meeting-meta">{new Date(g.at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+      {g.companies.slice(0, 3).map(c => <span key={c} className="mt-company">{c}</span>)}
+      <CountPill value={g.items.length} />
+    </header>
+    <ul className="meeting-list mt-stagger">{g.items.map(item => <MeetingItemRow key={item.id} item={item} busy={busyId === item.id} onAction={onAction} returnTo={here} showKind={kindLabel} />)}</ul>
+  </section>);
   return <Stack gap="md">
     <PageHeader title="Meetings" actions={<Button component="a" href={routeLink("connections")} variant="subtle" color="dark" leftSection={<Settings size={16} aria-hidden="true" />}>Fathom settings</Button>} />
     {state && <div className="count-strip" role="group" aria-label="Meeting sync">
@@ -83,7 +100,7 @@ export function MeetingsView({ route, paused = false, refreshedAt = null }: { ro
       <StatusMark spec={state.analysis.running ? { tone: "blue", icon: Sparkles, label: "", spin: false } : state.analysis.on ? { tone: "green", icon: Sparkles, label: "" } : { tone: "gray", icon: Sparkles, label: "" }}>{state.analysis.running ? `Analyzing${state.analysis.queued.length ? `, ${state.analysis.queued.length} waiting` : ""}` : state.analysis.on ? "Analysis on" : state.analysis.consentOutdated ? "Analysis paused" : "Analysis off"}</StatusMark>
       {state.sync.lastSuccessAt && <StatusMark spec={{ tone: "gray", icon: CircleCheck, label: "" }}>Checked {relative(state.sync.lastSuccessAt)}</StatusMark>}
     </div>}
-    {state && !connected && <Alert title="Connect Fathom to import meetings" icon={<Unplug size={18} aria-hidden="true" />}>Add your Fathom API key and email in Connections. DAVE imports only meetings you recorded.</Alert>}
+    {state && !connected && <Alert color="gray" title="Import new meetings" icon={<Unplug size={18} aria-hidden="true" />}><a href="#connections">Connect Fathom</a> to import meetings you recorded.</Alert>}
     {state && connected && !state.analysis.on && <Text size="sm" c="dimmed">{state.analysis.consentOutdated ? "Automatic analysis is paused until you review what DAVE sends." : "Automatic analysis is off."} Open a meeting to analyze it, or turn analysis on in Fathom settings.</Text>}
     {state?.analysis.running && <Text size="sm" role="status" className="visually-hidden">Analyzing a meeting{state.analysis.queued.length ? `, ${state.analysis.queued.length} more waiting` : ""}…</Text>}
     {error && <Alert color="red" title="Meetings need attention" role="alert">{error}</Alert>}
@@ -92,9 +109,11 @@ export function MeetingsView({ route, paused = false, refreshedAt = null }: { ro
     {celebrate && <Celebration message={celebrate} onDone={clearCelebrate} />}
 
     {section === "promises" && items && promiseGroups.length > 0 && <p className="panel-link-row"><a className="panel-link" href={routeLink("cleanup", { bucket: "overdue_promises" })}>Clean up in bulk</a></p>}
+    {(section === "promises" || section === "asks") && items && <MeetingFilters label={section === "promises" ? "Filter promises" : "Filter client asks"}
+      noun={section === "promises" ? ["open promise", "open promises"] : ["open client ask", "open client asks"]} filter={filter} onChange={setFilter} view={section === "promises" ? promiseView : askView} />}
     {section === "promises" && items && (promiseGroups.length === 0
-      ? <div className="app-panel"><DaveNote mood="happy" title="No open promises">All clear. Promises you make in analyzed meetings appear here with the words you used.</DaveNote></div>
-      : <>
+      ? <div className="app-panel"><DaveNote mood="happy" title={allPromises.length ? "Nothing open here" : "No open promises"}>{allPromises.length ? "No open promises match this filter. Try a longer time window or clear the search." : "All clear. Promises you make in analyzed meetings appear here with the words you used."}</DaveNote></div>
+      : byMeeting ? <>{meetingGroups(promiseView.meetings, false)}</> : <>
       <div className="mt-tiles" role="list" aria-label="Promises by state">{promiseGroups.map(group => <a key={group.id} role="listitem" className="mt-tile" data-tone={PROMISE_GROUP[group.id].tone} href={`#promises-${group.id}`} onClick={e => { e.preventDefault(); document.getElementById(`promises-${group.id}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }}>
         <span key={group.items.length} className="mt-tile-count">{group.items.length}</span><span className="mt-tile-label">{group.label}</span></a>)}</div>
       {promiseGroups.map(group => <section key={group.id} aria-labelledby={`promises-${group.id}`} className="meeting-group app-panel">
@@ -103,8 +122,8 @@ export function MeetingsView({ route, paused = false, refreshedAt = null }: { ro
       </section>)}</>)}
 
     {section === "asks" && items && (asks.length === 0
-      ? <div className="app-panel"><DaveNote mood="idle" title="No open client asks">Suggestions and pain points your clients raise appear here, each pain point with a small feature idea.</DaveNote></div>
-      : <section className="app-panel" aria-label="Client asks"><ul className="meeting-list mt-stagger">{asks.map(item => <MeetingItemRow key={item.id} item={item} busy={busyId === item.id} onAction={onAction} returnTo={here} />)}</ul></section>)}
+      ? <div className="app-panel"><DaveNote mood="idle" title={allAsks.length ? "Nothing open here" : "No open client asks"}>{allAsks.length ? "No open client asks match this filter. Try a longer time window or clear the search." : "Suggestions and pain points your clients raise appear here, each pain point with a small feature idea."}</DaveNote></div>
+      : byMeeting ? <>{meetingGroups(askView.meetings, true)}</> : <section className="app-panel" aria-label="Client asks"><ul className="meeting-list mt-stagger">{asks.map(item => <MeetingItemRow key={item.id} item={item} busy={busyId === item.id} onAction={onAction} returnTo={here} />)}</ul></section>)}
 
     {section === "list" && meetings && (meetings.length === 0
       ? <div className="app-panel"><DaveNote mood="sleepy" title="No meetings imported yet">{connected ? "DAVE checks Fathom every 5 minutes." : "Connect Fathom to start."}</DaveNote></div>

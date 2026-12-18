@@ -138,3 +138,15 @@ describe("citation ranges", () => {
     expect(out.invalid).toEqual(["E3"]);
   });
 });
+
+describe("ask markdown tables", async () => {
+  const { splitMarkdownBlocks } = await import("../src/ui/ask-model.ts");
+  it("reads a GitHub table with citations and leaves lone pipes as text", () => {
+    expect(splitMarkdownBlocks("Intro\n\n| A | B |\n|---|:--:|\n| x [E1] | y |\n| z | w |\n\nAfter")).toEqual([
+      { type: "paragraph", text: "Intro" },
+      { type: "table", header: ["A", "B"], rows: [["x [E1]", "y"], ["z", "w"]] },
+      { type: "paragraph", text: "After" },
+    ]);
+    expect(splitMarkdownBlocks("| not a table |")).toEqual([{ type: "paragraph", text: "| not a table |" }]);
+  });
+});

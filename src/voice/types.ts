@@ -119,7 +119,7 @@ export type UiDirective = {
   navigate?: string;
   /** Data the UI should reload. */
   refresh?: DataScope[];
-  /** A copy card: copying the text marks the items sent to EZcoder (intelApi.markSent). */
+  /** A local copy card. Only an explicit handoff or evidence of work indicates delegation. */
   copy?: { label: string; text: string; projectId: string; itemIds: string[] };
   /** Show the "Approve all for this session" card (approve_session was refused without the user's own words). */
   offerApproval?: boolean;

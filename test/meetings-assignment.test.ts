@@ -9,7 +9,7 @@ const painPoint = (over: Partial<MeetingItem> = {}): MeetingItem => ({
   feature: { title: 'Background CSV export', outcome: 'Full-year exports finish and arrive as a download link', acceptance: ['A full-year export completes', 'The user gets a download link'] },
   status: 'open', suggestedStatus: null, statusSource: 'model', statusNote: null, statusChangedAt: null, edited: false, agentRunId: null, strength: "firm", strengthSource: null, deliverable: null,
   createdAt: '2026-09-28T17:00:00.000Z', updatedAt: '2026-09-28T17:00:00.000Z',
-  meetingTitle: 'Acme weekly', meetingAt: '2026-09-28T16:00:00.000Z', meetingUrl: null,
+  meetingTitle: 'Acme weekly', meetingAt: '2026-09-28T16:00:00.000Z', meetingUrl: null, companies: [],
   ...over,
 });
 

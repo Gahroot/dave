@@ -3,6 +3,7 @@ import { OpenAIAuth, OpenAIAuthError } from "./openai-auth.ts";
 import { openAIInference, PlanningFailure, type PlanningInference } from "./openai.ts";
 import { claudeStatus } from "./claude.ts";
 import type { OpenAIStorageMode } from "./types.ts";
+import { isOpenAIModel, OPENAI_MODELS } from "./models.ts";
 
 export type LoginOperation = { id: string; status: "pending" | "success" | "error" | "cancelled"; error: string | null; message: string | null };
 export type OwnedAuth = Pick<OpenAIAuth, "status" | "restore" | "connect" | "cancel" | "disconnect" | "dispose" | "getCredentials">;
@@ -17,7 +18,7 @@ export function createProviderService(deps: { authFactory?: (mode: OpenAIStorage
     if (mode !== next) { auth?.dispose(); auth = undefined; mode = next; }
   }
   const inference: PlanningInference = request => {
-    if (request.model !== "gpt-6-astra") throw new PlanningFailure("unsupported_model");
+    if (!isOpenAIModel(request.model)) throw new PlanningFailure("unsupported_model");
     return deps.inference ? deps.inference(request) : openAIInference(owner())(request);
   };
   return {
@@ -26,7 +27,7 @@ export function createProviderService(deps: { authFactory?: (mode: OpenAIStorage
       const raw = auth?.status();
       const state = raw && ["disconnected", "connecting", "connected", "reconnect_required"].includes(raw.state) ? raw.state : "disconnected";
       const error = raw?.error && ["storage_unavailable", "invalid_credentials", "reconnect_required", "network_error", "invalid_response", "login_busy", "port_unavailable", "browser_error", "cancelled", "login_timeout", "provider_denied"].includes(raw.error) ? raw.error : null;
-      return { openai: { provider: "openai", storage: mode, state, error, models: ["gpt-6-astra"], limits: { maxContextBytes: 64000, maxOutputBytes: 64000, timeoutMs: 120000 } }, claude: claudeStatus(), operation: operation ? { ...operation } : null };
+      return { openai: { provider: "openai", storage: mode, state, error, models: [...OPENAI_MODELS], limits: { maxContextBytes: 64000, maxOutputBytes: 64000, timeoutMs: 120000 } }, claude: claudeStatus(), operation: operation ? { ...operation } : null };
     },
     connect(storage: OpenAIStorageMode) {
       if (operation?.status === "pending") { if (storage !== mode) throw new OpenAIAuthError("login_busy"); return { ...operation }; }

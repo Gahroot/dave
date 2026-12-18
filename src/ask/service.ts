@@ -1,13 +1,15 @@
 import type { Db } from '../db/index.ts';
 import { PlanningFailure, type PlanningInference } from '../providers/openai.ts';
+import { modelSettings } from '../providers/model-settings.ts';
 import { meetingStore } from '../meetings/store.ts';
 import { isRecordingId } from '../meetings/fathom-client.ts';
 import { syncAskIndex } from './index.ts';
-import { applyFilter, buildEvidence, EVIDENCE_BYTES, facets, loadMeetings, meetingRef, people, withoutEmpty, type CollectionLike, type MeetingMeta } from './retrieve.ts';
+import { applyFilter, buildEvidence, EVIDENCE_BYTES, facets, findMeetings, loadMeetings, meetingRef, people, withoutEmpty, type CollectionLike, type MeetingMeta } from './retrieve.ts';
+import { attachmentSources, fileEvidence, FILE_ID, loadFiles, MAX_ASK_FILES, type AskFileStore } from './files.ts';
 import { ASK_SYSTEM, compactHistory, inferMode, userPrompt, validateCitations } from './prompt.ts';
 import { askStore, isId, newId, type AskStore } from './store.ts';
 import { createExporter, EXPORT_FORMATS, titleOf, type ExportFormat, type ExportResult, type Exporter } from './export.ts';
-import { ASK_MODES, type AskCollection, type AskFacets, type AskFilter, type AskFinding, type AskLibraryStatus, type AskMessage, type AskPerson, type AskMode, type AskScope, type AskStreamEvent, type AskThread, type AskThreadSummary } from './types.ts';
+import { ASK_MODES, type AskCollection, type AskFacets, type AskFilter, type AskFinding, type AskLibraryStatus, type AskMeetingRef, type AskMessage, type AskPerson, type AskMode, type AskScope, type AskStreamEvent, type AskThread, type AskThreadSummary } from './types.ts';
 
 export class AskError extends Error {
   statusCode: 400 | 404 | 409 | 503;
@@ -28,6 +30,8 @@ export type AskServiceOptions = {
   evidenceBytes?: number;
   /** Where exported PDFs, Word and Markdown files go (the owner's Downloads in the app). Without it, export is unavailable. */
   exporter?: Exporter;
+  /** DAVE's document store, for files shared in a chat. Without it, attachments are refused. */
+  files?: AskFileStore;
 };
 
 const MODES = new Set<string>(['auto', ...ASK_MODES.map(m => m.id)]);
@@ -179,6 +183,13 @@ export function createAskService(db: Db, options: AskServiceOptions = {}) {
       return people(loadMeetings(db), ownerEmail(), q, n, now().getTime(), meetings.settings().nameAliases);
     },
 
+    /** Meeting search for "Ask about one meeting". Reads only. */
+    meetings(query: unknown, limit: unknown): AskMeetingRef[] {
+      const q = typeof query === 'string' ? query.slice(0, 100) : '';
+      const n = typeof limit === 'string' && /^\d{1,2}$/.test(limit) ? Math.max(1, Number(limit)) : 20;
+      return findMeetings(loadMeetings(db), ownerEmail(), q, n);
+    },
+
     scope(filterInput: unknown): AskScope {
       index();
       const scope = scopeOf(loadMeetings(db), parseFilter(filterInput));
@@ -225,12 +236,15 @@ export function createAskService(db: Db, options: AskServiceOptions = {}) {
      * evidence budget) to the owner's ChatGPT connection. Validation errors throw
      * before anything is stored; everything after `start` is persisted.
      */
-    async ask(threadId: string, body: { text?: unknown; mode?: unknown; filter?: unknown; reconcile?: unknown }, emit: (event: AskStreamEvent) => void): Promise<AskMessage> {
+    async ask(threadId: string, body: { text?: unknown; mode?: unknown; filter?: unknown; reconcile?: unknown; attachments?: unknown }, emit: (event: AskStreamEvent) => void): Promise<AskMessage> {
       const t = thread(threadId);
       const question = text(body.text, 'Question', MAX_QUESTION);
       if (body.mode !== undefined && (typeof body.mode !== 'string' || !MODES.has(body.mode))) throw new AskError(400, 'Unknown answer style');
       if (body.reconcile !== undefined && typeof body.reconcile !== 'boolean') throw new AskError(400, 'Compare must be true or false');
       const filter = body.filter === undefined ? t.filter : parseFilter(body.filter);
+      if (body.attachments !== undefined && (!Array.isArray(body.attachments) || body.attachments.length > MAX_ASK_FILES || body.attachments.some(a => typeof a !== 'string' || !FILE_ID.test(a)))) throw new AskError(400, 'Invalid attachments');
+      const attached = [...new Set((body.attachments ?? []) as string[])];
+      if (attached.length && !options.files) throw new AskError(400, 'Files are not available here');
       if (running.has(threadId)) throw new AskError(409, 'This chat is still answering. Stop it or wait.');
       const controller = new AbortController();
       running.set(threadId, controller);
@@ -243,14 +257,30 @@ export function createAskService(db: Db, options: AskServiceOptions = {}) {
         const scope = scopeOf(all, filter);
         const previous = [...t.messages].reverse().find(m => m.role === 'user')?.content ?? null;
         const projects = filter.projectIds?.length ? filter.projectIds : [...new Set(scope.map(m => m.projectId).filter((p): p is string => !!p))].slice(-5);
-        const evidence = buildEvidence(db, {
+        // Files shared earlier in this chat stay part of it: follow-ups can ask about them too. Newest first wins the cap.
+        const earlier = t.messages.filter(m => m.role === 'user').flatMap(m => m.sources.filter(s => s.kind === 'file' && s.documentId).map(s => s.documentId!));
+        const fileIds = [...new Set([...attached, ...[...earlier].reverse()])].slice(0, MAX_ASK_FILES);
+        const files = fileIds.length && options.files ? await loadFiles(options.files, fileIds) : [];
+        const thisTurn = files.filter(f => attached.includes(f.id));
+        if (attached.length && thisTurn.length === 0) throw new AskError(404, 'DAVE could not find the attached file. Attach it again.');
+        const evidenceBudget = options.evidenceBytes ?? (BROAD_MODES.has(mode) || reconcile ? EVIDENCE_BYTES : NARROW_EVIDENCE_BYTES);
+        // With files attached, they get up to half the budget; meetings keep the rest.
+        const fileBudget = files.length ? Math.max(Math.floor(EVIDENCE_BYTES / 2), Math.floor(evidenceBudget / 2)) : 0;
+        const meetingEvidence = buildEvidence(db, {
           question, previousQuestion: previous, mode, scope, topics: filter.topics ?? [],
           delivery: reconcile ? deliveryLines(db, projects) : [],
           // Narrow questions get a smaller, sharper evidence set: faster first words, less to read.
-          budget: options.evidenceBytes ?? (BROAD_MODES.has(mode) || reconcile ? EVIDENCE_BYTES : NARROW_EVIDENCE_BYTES),
+          budget: evidenceBudget,
         });
+        const fromFiles = files.length ? fileEvidence(files, { question, previousQuestion: previous, firstRef: meetingEvidence.sources.length + 1, budget: fileBudget }) : null;
+        const evidence = fromFiles ? {
+          sources: [...meetingEvidence.sources, ...fromFiles.sources],
+          text: [meetingEvidence.text, fromFiles.text].filter(Boolean).join('\n\n'),
+          coverage: { ...meetingEvidence.coverage, truncated: meetingEvidence.coverage.truncated || fromFiles.truncated,
+            notes: [`Includes ${files.length} shared file${files.length === 1 ? '' : 's'}: ${files.map(f => f.name).join(', ')}.`, ...fromFiles.notes, ...meetingEvidence.coverage.notes] },
+        } : meetingEvidence;
         const at = started.toISOString();
-        const userMessage = store.addMessage({ threadId, role: 'user', content: question, mode, filter, sources: [], coverage: null, invalidRefs: [], reconciled: reconcile, status: 'complete', error: null, createdAt: at, elapsedMs: null });
+        const userMessage = store.addMessage({ threadId, role: 'user', content: question, mode, filter, sources: attachmentSources(thisTurn), coverage: null, invalidRefs: [], reconciled: reconcile, status: 'complete', error: null, createdAt: at, elapsedMs: null });
         store.updateThread(threadId, { filter, ...(t.title === NEW_CHAT && t.messages.length === 0 ? { title: question.replace(/\s+/g, ' ').slice(0, 80) } : {}) }, at);
         const assistantId = newId('am');
         emit({ type: 'start', userMessage, assistantId, sources: evidence.sources, coverage: evidence.coverage });
@@ -279,7 +309,7 @@ export function createAskService(db: Db, options: AskServiceOptions = {}) {
           emit({ type: 'error', error: message.error!, message });
           return message;
         }
-        const scopeLabel = `${evidence.coverage.used} of ${scope.length} meetings in scope, ${evidence.coverage.from ? day(evidence.coverage.from) : '?'} – ${evidence.coverage.to ? day(evidence.coverage.to) : '?'}`;
+        const scopeLabel = `${files.length ? `${files.length} shared file${files.length === 1 ? '' : 's'}, ` : ''}${evidence.coverage.used} of ${scope.length} meetings in scope, ${evidence.coverage.from ? day(evidence.coverage.from) : '?'} – ${evidence.coverage.to ? day(evidence.coverage.to) : '?'}`;
         const coverageNote = [
           `${scope.length} meetings match the filters; ${evidence.coverage.searchable} have transcripts; excerpts from ${evidence.coverage.used} are included above.`,
           ...evidence.coverage.notes,
@@ -287,7 +317,7 @@ export function createAskService(db: Db, options: AskServiceOptions = {}) {
         let streamed = '';
         try {
           const output = await options.inference({
-            model: 'gpt-6-astra', operationId: assistantId, system: ASK_SYSTEM,
+            model: modelSettings(db).get().ask, operationId: assistantId, system: ASK_SYSTEM,
             user: userPrompt({ question, mode, history: compactHistory(t.messages), evidence: evidence.text, coverageNote, today: day(at), scopeLabel }),
             signal: AbortSignal.any([controller.signal, closing.signal]), maxOutputBytes: 48_000, timeoutMs: 180_000,
             // One cache key per chat: follow-ups reuse the cached system prompt and history.

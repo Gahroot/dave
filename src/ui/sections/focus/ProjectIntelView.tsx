@@ -19,6 +19,8 @@ import { BasisMark, ErrorLine, EvidenceMark, FreshnessMark, ProvenanceList, Read
 import { useIntelResource } from "./useIntelResource.ts";
 import { DaveLoading } from "../../atmosphere/DaveStates.tsx";
 
+import { ProjectBriefs } from "./Daily.tsx";
+
 const errorText = (e: unknown) => e instanceof Error ? e.message : "Request failed. Retry.";
 const KINDS: ItemKind[] = ["requirement", "milestone", "commitment", "blocker", "decision", "exclusion"];
 const STATUSES = Object.keys(ITEM_STATUS_LABEL) as ItemStatus[];
@@ -72,11 +74,15 @@ export function ProjectIntelView({ projectId, paused }: { projectId: string; pau
     {error && <ErrorLine message={data ? `Showing the last loaded information. ${error}` : error} onRetry={reload} />}
     {data && <>
       <Group gap="md" className="row-sub"><FreshnessMark freshness={data.freshness} /><span>{freshnessText(data.freshness, data.lastReconciledAt, now)}</span></Group>
+      <ProjectBriefs data={data} run={run} busy={busy} />
       <FinishLineSummary data={data} now={now} />
       <DirectionPanel data={data} busy={busy} run={run} now={now} />
+      <details className="app-panel panel-disclosure" open={!data.daily?.briefs.length}>
+      <summary>Detailed delivery plan and individual tasks</summary>
       <Moves data={data} busy={busy} run={run} reveal={reveal} revealed={revealed} />
       <TaskList data={data} busy={busy} run={run} reveal={reveal} />
       <Extras data={data} busy={busy} run={run} />
+      </details>
       <details className="app-panel panel-disclosure" open={!confirmed || editorOpen} onToggle={e => setEditorOpen(e.currentTarget.open)}>
         <summary>{confirmed ? "Edit the finish line" : "Write the finish line"}</summary>
         <Stack gap="lg" className="panel-disclosure-body">
@@ -201,7 +207,7 @@ function Gaps({ data }: { data: ProjectIntel }) {
   const blockers = openBlockers(data.items);
   return <section aria-labelledby="gaps-h"><Title order={2} id="gaps-h">Gaps and blockers</Title>
     {!data.gaps.length && !blockers.length ? <Text c="dimmed">No gaps against the desired outcome are known. That is not proof there are none.</Text> : <ul className="plain-list">
-      {data.gaps.map((g, i) => <li key={`g${i}`} className="result-row"><span /><span className="result-row-title">{g.text}</span><span className="result-row-detail"><EvidenceMark state={g.state} /> · {OBJECTIVE_CATEGORY[g.category].label}</span></li>)}
+      {data.gaps.map((g, i) => <li key={`g${i}`} className="result-row"><span /><span className="result-row-title">{g.text}</span><span className="result-row-detail"><EvidenceMark state={g.state} />, {OBJECTIVE_CATEGORY[g.category].label}</span></li>)}
       {blockers.map(b => <li key={b.id} className="workspace-row focus-row" data-tone="red"><Text size="sm"><strong>Blocker ({OWNER_LABEL[b.owner]}):</strong> {b.title}</Text></li>)}
     </ul>}
   </section>;
@@ -217,6 +223,6 @@ function Commitments({ data, now }: { data: ProjectIntel; now: number }) {
 function History({ data, now }: { data: ProjectIntel; now: number }) {
   return <section aria-labelledby="hist-h"><Title order={2} id="hist-h">Decisions and change history</Title>
     {data.proposals.length > 0 && <Text size="sm" c="dimmed">{data.proposals.filter(p => p.status === "pending").length} proposal(s) waiting; decide on <a href={routeLink("focus")}>Focus</a>.</Text>}
-    {!data.history.length ? <Text c="dimmed">No history yet.</Text> : <ul className="plain-list">{data.history.map(h => <li key={h.id} className="result-row"><span /><span className="result-row-title">{h.summary}</span><span className="result-row-detail">{agoLabel(h.at, now)}{h.sources.length ? ` · ${h.sources.join(", ")}` : ""}</span></li>)}</ul>}
+    {!data.history.length ? <Text c="dimmed">No history yet.</Text> : <ul className="plain-list">{data.history.map(h => <li key={h.id} className="result-row"><span /><span className="result-row-title">{h.summary}</span><span className="result-row-detail">{agoLabel(h.at, now)}{h.sources.length ? `, ${h.sources.join(", ")}` : ""}</span></li>)}</ul>}
   </section>;
 }

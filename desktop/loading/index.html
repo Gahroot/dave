@@ -47,7 +47,8 @@
   async function poll() {
     if (!ipc) { $("detail").textContent = "Desktop bridge unavailable."; return; }
     try {
-      const s = await ipc.invoke("status");
+      // A hung IPC call must not freeze the poll loop on the initial "Launching" text.
+      const s = await Promise.race([ipc.invoke("status"), new Promise((_, rej) => setTimeout(() => rej(new Error("status timed out")), 3000))]);
       if (s.phase === "failed") {
         $("loading").hidden = true; $("error").hidden = false;
         $("err-title").textContent = s.crashed ? "The DAVE server stopped" : "DAVE could not start";

@@ -7,7 +7,7 @@ const item = (over: Partial<MeetingItem>): MeetingItem => ({
   id: "mi-1", recordingId: "1", kind: "commitment", text: "t", quote: "q", atSeconds: 0, speaker: "Dave", speakerRole: "me",
   projectId: "p1", projectName: "Acme", projectSource: "model", duePhrase: null, dueDate: null, feature: null, status: "open",
   suggestedStatus: null, statusSource: "model", statusNote: null, statusChangedAt: null, edited: false, agentRunId: null, strength: "firm", strengthSource: null, deliverable: null,
-  createdAt: "", updatedAt: "", meetingTitle: "Weekly", meetingAt: "2026-09-28T16:00:00.000Z", meetingUrl: null, ...over,
+  createdAt: "", updatedAt: "", meetingTitle: "Weekly", meetingAt: "2026-09-28T16:00:00.000Z", meetingUrl: null, companies: [], ...over,
 });
 
 describe("meetings page model", () => {
@@ -73,5 +73,50 @@ describe("meetings page model", () => {
     expect(connectionSummary({ ...base, key: { ...base.key, storageError: true } })).toContain("Keychain is not available");
     expect(connectionSummary({ ...base, settings: { ...base.settings, fathomEmail: "" } })).toContain("Enter your Fathom email");
     expect(connectionSummary({ ...base, settings: { ...base.settings, paused: true } })).toContain("paused");
+  });
+});
+
+describe("promise filters: when and who", async () => {
+  const { companyChoices, filterItems, filterSummary, itemsByMeeting, matchesSearch, windowCounts, windowStart } = await import("../src/ui/meetings-model.ts");
+  const at = (d: number, h = 10) => new Date(2026, 8, 30 - d, h, 0, 0).toISOString();
+  const list = [
+    item({ id: "a", recordingId: "1", meetingAt: at(0), companies: ["triten.com"], text: "Send the pricing deck", atSeconds: 50 }),
+    item({ id: "b", recordingId: "1", meetingAt: at(0), companies: ["triten.com"], text: "Book the demo", atSeconds: 10 }),
+    item({ id: "c", recordingId: "2", meetingAt: at(3), companies: ["Acme Corp"], text: "Share the roadmap" }),
+    item({ id: "d", recordingId: "3", meetingAt: at(20), companies: ["triten.com"], text: "Fix invoices" }),
+    item({ id: "e", recordingId: "4", meetingAt: at(90), companies: [], meetingTitle: "Triten kickoff", text: "Old promise" }),
+  ];
+
+  it("starts today at local midnight and the week six days before", () => {
+    expect(windowStart("today", NOW)?.getTime()).toBe(new Date(2026, 8, 30).getTime());
+    expect(windowStart("week", NOW)?.getTime()).toBe(new Date(2026, 8, 24).getTime());
+    expect(windowStart("all", NOW)).toBeNull();
+  });
+
+  it("filters by meeting date and by company, title or wording", () => {
+    const ids = (w: "today" | "week" | "month" | "all", s = "") => filterItems(list, { window: w, search: s }, NOW).map(i => i.id);
+    expect(ids("today")).toEqual(["a", "b"]);
+    expect(ids("week")).toEqual(["a", "b", "c"]);
+    expect(ids("month", "triten")).toEqual(["a", "b", "d"]);
+    expect(ids("all", "Triten")).toEqual(["a", "b", "d", "e"]);
+    expect(ids("all", "triten pricing")).toEqual(["a"]);
+    expect(matchesSearch(list[2]!, "acme")).toBe(true);
+  });
+
+  it("counts each window for the current search", () => {
+    expect(windowCounts(list, "triten", NOW)).toEqual({ today: 2, week: 2, month: 3, all: 4 });
+  });
+
+  it("groups by meeting, newest first, in the order things were said", () => {
+    const groups = itemsByMeeting(filterItems(list, { window: "week", search: "" }, NOW));
+    expect(groups.map(g => g.recordingId)).toEqual(["1", "2"]);
+    expect(groups[0]!.items.map(i => i.id)).toEqual(["b", "a"]);
+  });
+
+  it("offers the busiest companies as chips and says what the list covers", () => {
+    expect(companyChoices(list)).toEqual([{ name: "Acme", count: 5 }, { name: "triten.com", count: 3 }, { name: "Acme Corp", count: 1 }]);
+    expect(companyChoices([item({ projectName: null, companies: [] })])).toEqual([]);
+    expect(filterSummary(2, 1, ["promise", "promises"], "today", " triten ")).toBe("2 promises from 1 meeting today matching “triten”");
+    expect(filterSummary(0, 0, ["promise", "promises"], "week", "")).toBe("0 promises in the last 7 days");
   });
 });

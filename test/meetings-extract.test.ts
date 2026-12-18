@@ -10,6 +10,7 @@ import { instructionsHash } from '../src/meetings/prompt.ts';
 import { meetingStore, type MeetingStore } from '../src/meetings/store.ts';
 import { transcriptHash } from '../src/meetings/transcript.ts';
 import { meetingFixture } from './meeting-fixtures.ts';
+import { modelSettings } from '../src/providers/model-settings.ts';
 
 const NOW = new Date('2026-09-30T12:00:00.000Z');
 const CATALOG: CatalogProject[] = [
@@ -299,5 +300,16 @@ describe('forgetting during analysis', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM meeting_items WHERE recording_id = '500'").get()).toMatchObject({ n: 0 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM meeting_extractions WHERE recording_id = '500'").get()).toMatchObject({ n: 0 });
     expect(store.meeting('500')).toMatchObject({ status: 'forgotten', title: 'Forgotten meeting' });
+  });
+});
+
+describe('model choice', () => {
+  it('analyzes with the model saved for meetings and records it', async () => {
+    modelSettings(db).set('meetings', 'gpt-6-luna', NOW.toISOString());
+    importMeeting('100');
+    const { x, requests } = extractor(honestModel());
+    expect(await x.analyze('100', '', signal())).toMatchObject({ ok: true });
+    expect(requests[0]!.model).toBe('gpt-6-luna');
+    expect(store.detail('100', instructionsHash(''))).toMatchObject({ model: 'gpt-6-luna' });
   });
 });

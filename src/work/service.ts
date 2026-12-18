@@ -16,6 +16,7 @@ import {
 import type { NewWorkEvent, ProgressReport, WorkEvent, WorkEvidence, WorkPollResult, WorkSettingsView, WorkSourceHealth } from "./types.ts";
 import { projectForCwd, type WorkProject } from "./worktree.ts";
 
+import { watchWorkChanges } from '../adapters/work-changes.ts';
 export const POLL_MS = 60_000;
 export const GITHUB_EVERY_MS = 10 * 60_000;
 
@@ -83,9 +84,11 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
 
   async function collect(projects: WorkProject[], at: string, signal?: AbortSignal): Promise<NewWorkEvent[]> {
     const out: NewWorkEvent[] = [];
+    // A session can finish before a project's next deep scan. Map against all visible checkouts.
+    const playProjects = withKnownProjects(projects);
     try {
       for (const r of await scanEzcoderRuns(db, paths, at, signal)) {
-        const p = await projectForCwd(r.cwd, projects, paths.home);
+        const p = await projectForCwd(r.cwd, playProjects, paths.home);
         if (!p) continue;
         out.push({ projectId: p.id, source: "ezcoder", ref: `${r.sessionId}:${r.generation}`, kind: "run_finished", outcome: r.outcome, title: r.title, summary: r.summary, at: r.at, marker: r.marker });
       }
@@ -97,7 +100,6 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
     // EZ Coder Play: coder sessions (same transcript format, markers in the prompt) and the evidence export.
     // Play works on projects DAVE proposed, which need not be in today's active tier: map them against every known
     // project (reading only Play's own files, never scanning those repos).
-    const playProjects = withKnownProjects(projects);
     const playEvidence = new Map<string, PlayEvidence>();
     try {
       for (const r of await scanEzcoderRuns(db, { ...paths, ezcoder: { ...paths.ezcoder, sessions: paths.ezcoder.playSessions } }, at, signal, "play-sessions")) {
@@ -174,6 +176,7 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
   async function pollOnce(signal?: AbortSignal): Promise<WorkPollResult> {
     const at = now().toISOString();
     const projects = opts.projects();
+    if (!projects.length && !withKnownProjects(projects).length) return {events:0,reports:0,projects:0};
     const names = new Map(projects.map((p) => [p.id, p.name]));
     const found = await collect(projects, at, signal);
     const byProject = new Map<string, { id: string; e: NewWorkEvent }[]>();
@@ -243,6 +246,12 @@ export function createWorkService(opts: WorkServiceOptions): WorkService {
       if (timer) return;
       controller = new AbortController();
       const ac = controller;
+      const wake = () => {
+        const rescan = () => { if (!ac.signal.aborted) void poll(ac.signal).catch(()=>undefined); };
+        if (running) void running.then(rescan,rescan); else rescan();
+      };
+      watchWorkChanges(paths,ac.signal,wake);
+      wake();
       timer = setInterval(() => { void poll(ac.signal).catch(() => undefined); }, POLL_MS);
       timer.unref();
     },

@@ -132,6 +132,13 @@ describe("voice tools", () => {
     const m = await f.call("meeting_promises");
     expect(m.output).toContain("Send the invoice draft");
     expect(m.output).not.toContain("SECRET VERBATIM QUOTE");
+    expect(f.out(m).items).toMatchObject([{ kind: "promise" }, { kind: "idea" }]);
+    for (const i of [meetingItem, ideaItem]) {
+      const evidence = await f.call("meeting_promises", { showEvidenceFor: i.id });
+      expect(evidence.ui?.navigate).toBe("#meetings?rec=1");
+      expect(JSON.stringify(evidence)).not.toContain("SECRET VERBATIM QUOTE");
+    }
+    expect((await f.call("meeting_promises", { showEvidenceFor: "missing" })).ok).toBe(false);
     const d = await f.call("read_document", { document: "acme contract" });
     expect(d.output).not.toContain("sk-proj");
     expect(d.output).not.toContain("/Users/me");
@@ -352,4 +359,17 @@ describe("voice tools", () => {
     const f = setup();
     expect((await f.call("open_page", { page: "cleanup" })).ui?.navigate).toBe("#cleanup");
   });
+});
+
+it('answers from the same daily brief and keeps its PRD local when asked to copy',async()=>{
+  const f=setup();
+  f.h.intel.addItem('p1',{kind:'requirement',title:'Invoice totals: reconcile credits'});
+  f.h.intel.addItem('p1',{kind:'requirement',title:'Invoice totals: round only the final line'});
+  const b=f.h.intel.focus().daily!.lead!;
+  const r=await f.call('whats_next',{});
+  expect(r.output).toContain(b.action);
+  const card=await f.call('prepare_ezcoder_tasks',{project:'Acme'});
+  expect(card.ui?.copy?.text).toBe(b.prd);
+  expect(card.output).not.toContain('DAVE-Items:');
+  expect(f.h.intel.focus().daily!.lead?.move).toBe('delegate');
 });
