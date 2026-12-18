@@ -42,6 +42,11 @@ import { ledgerService } from "../intel/ledger.ts";
 import { registerReviewRoutes } from "./review-routes.ts";
 import { createNextService } from "../intel/next.ts";
 import { registerNextRoutes } from "./next-routes.ts";
+import { registerChannelRoutes } from "./channel-routes.ts";
+import { registerChannelWorkRoutes } from "./channel-work-routes.ts";
+import { channelModel } from "../channels/model.ts";
+import type { ChannelServices } from "../channels/services.ts";
+import { modelSettings } from "../providers/model-settings.ts";
 
 const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 
@@ -197,6 +202,21 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   });
   app.addHook("onClose", async () => { await documents.close(); });
   registerDocumentRoutes(app, documents);
+  // Channels: the portfolio the owner chooses (docs/channels.md). Reads other features only through these services.
+  const channelServices: ChannelServices = {
+    db, now: () => new Date(), documents,
+    model: channelModel({ inference: providers.inference, connected: () => providers.status().openai.state === "connected", model: () => modelSettings(db).get().ask }),
+    catalog: () => repo.latest(),
+    meetings: {
+      list: () => meetings.list(),
+      detail: (recordingId) => { try { return meetings.detail(recordingId); } catch { return null; } },
+      items: (filter) => meetingItems.items(filter),
+      transcript: () => null,
+    },
+    workEvidence: (projectId) => readWorkEvidence(db, projectId, new Date()),
+  };
+  registerChannelRoutes(app, channelServices);
+  registerChannelWorkRoutes(app, channelServices);
   const voice = createVoiceService({
     db, providers, intel, documents, portfolio,
     meetings: {

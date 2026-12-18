@@ -137,7 +137,7 @@ it("upgrades a v15 database to 16: meeting items gain strength, closed-loop tabl
         VALUES ('mi1', '77', 'commitment', 'Send the quote', 'I will send the quote', 12, 'Me', 'me', '2026-10-01T09:00:00Z', '2026-10-01T09:00:00Z');`);
     db.close();
     db = openDb(home);
-    expect(SCHEMA_VERSION).toBe(19);
+    expect(SCHEMA_VERSION).toBe(20);
     expect(db.prepare("SELECT version FROM schema_meta").get()).toMatchObject({ version: SCHEMA_VERSION });
     expect(db.prepare("SELECT id, text, strength, strength_source, deliverable FROM meeting_items").all()).toEqual([
       { id: "mi1", text: "Send the quote", strength: null, strength_source: null, deliverable: null },
@@ -156,4 +156,24 @@ it("upgrades a v15 database to 16: meeting items gain strength, closed-loop tabl
     expect(() => db.prepare("INSERT INTO recommendation_log(id, scope, objective_id, action_kind, title, score, recommended_at, outcome) VALUES ('r','project','o','build','t',1,'a','ignored')").run()).toThrow();
     expect(fs.readdirSync(path.join(home, "backups")).some((f) => f.startsWith("v15-"))).toBe(true);
   } finally { db.close(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+it("upgrades a v19 database to 20 additively: channel tables are added and every earlier row is kept", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dave-channels-migration-"));
+  try {
+    let db = openDb(home);
+    db.exec("INSERT INTO projects VALUES('keep','/f/p','Keep','2026-01-01','2026-01-01')");
+    const tables = (db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'channel%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+    for (const t of (db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'channel%'").all() as { name: string }[])) db.exec(`DROP TABLE ${t.name}`);
+    db.exec("UPDATE schema_meta SET version = 19");
+    db.close();
+    db = openDb(home);
+    expect(db.prepare("SELECT version FROM schema_meta").get()).toMatchObject({ version: 20 });
+    expect(db.prepare("SELECT id FROM projects").all()).toEqual([{ id: "keep" }]);
+    expect((db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'channel%' ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual(tables);
+    const channelTables = (db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE 'channel%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+    expect(channelTables).toEqual(["channel_briefs", "channel_changes", "channel_commercial_events", "channel_decisions", "channel_entries", "channel_evidence", "channel_facts", "channel_feedback", "channel_legacy_imports", "channel_outcomes", "channel_phases", "channel_reminders", "channel_sources", "channel_terms", "channel_understanding", "channels"]);
+    expect(fs.readdirSync(path.join(home, "backups")).some((f) => f.startsWith("v19-"))).toBe(true);
+    db.close();
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 const SCHEMA = fileURLToPath(new URL("./schema.sql", import.meta.url));
 
 import { migrateBriefs } from './migrations/019-briefs.ts';
-export const SCHEMA_VERSION = 19;
+import { migrateChannels } from './migrations/020-channels.ts';
+export const SCHEMA_VERSION = 20;
 const ATTENTION = fileURLToPath(new URL("./migrations/004_attention.sql", import.meta.url));
 
 /**
@@ -83,6 +84,7 @@ export function openDb(appHome: string, beforeMigrationCommit?: (db: Db) => void
       if (previous < 17) migrateAsk(db);
       if (previous < 18) migrateModelSettings(db);
       if (previous < 19) migrateBriefs(db);
+      if (previous < 20) migrateChannels(db);
       if (previous !== SCHEMA_VERSION) {
         db.exec("DELETE FROM schema_meta");
         db.prepare("INSERT INTO schema_meta (version) VALUES (?)").run(SCHEMA_VERSION);
