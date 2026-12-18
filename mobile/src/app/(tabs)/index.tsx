@@ -1,6 +1,6 @@
-import { FocusHome } from "../../features/focus/FocusHome";
+import { PortfolioScreen } from "../../features/channels/PortfolioScreen";
 
-/** Focus: client projects most behind first, decisions waiting on you, waiting on others, sources. */
-export default function FocusTab() {
-  return <FocusHome />;
+/** Home: the owner's channels in the owner's order. */
+export default function PortfolioTab() {
+  return <PortfolioScreen />;
 }

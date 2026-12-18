@@ -27,7 +27,8 @@ export function onDataChanged(listener: Listener): () => void {
 
 /** Which scope an API path's data belongs to (null: refreshed only on focus and polling). */
 export function scopeOfPath(path: string): DataScope | null {
-  if (/^\/api\/(portfolio|projects|attention|today|refresh)(\/|\?|$)/.test(path)) return "portfolio";
+  // The channel portfolio and channel screens reload with the portfolio scope (voice updates announce it).
+  if (/^\/api\/(channels|portfolio|projects|refresh)(\/|\?|$)/.test(path)) return "portfolio";
   if (/^\/api\/(intel|delivery)(\/|\?|$)/.test(path)) return "intel";
   if (/^\/api\/(meetings|triage)(\/|\?|$)/.test(path)) return "meetings";
   if (/^\/api\/files(\/|\?|$)/.test(path)) return "documents";

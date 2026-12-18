@@ -18,7 +18,7 @@ export function MeetingInstructions({ state, onChanged }: { state: MeetingsState
   const [reviewing, setReviewing] = useState(false), [agreed, setAgreed] = useState(false);
   const lock = useRef(false);
   const dirty = !!profile && draft !== profile.instructions;
-  useDraftGuard(dirty, hash => { const r = parseRoute(hash); return r.destination === "meetings" && r.section === "instructions" && !r.rec; });
+  useDraftGuard(dirty, hash => { const r = parseRoute(hash); return r.destination === "library" && r.section === "meetings" && r.meetings === "instructions" && !r.rec; });
 
   const load = async (signal?: AbortSignal) => {
     const [p, m] = await Promise.all([

@@ -31,18 +31,12 @@ function Navigator() {
   }}>
     <Stack.Protected guard={paired}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "DAVE" }} />
-      <Stack.Screen name="focus/[project]" options={{ title: "Project focus" }} />
-      <Stack.Screen name="project/[id]" options={{ title: "Project" }} />
-      <Stack.Screen name="delivery/[project]" options={{ title: "Delivery" }} />
-      <Stack.Screen name="agents/index" options={{ title: "Agent desk history" }} />
-      <Stack.Screen name="agents/[id]" options={{ title: "Run" }} />
+      <Stack.Screen name="channel/[id]" options={{ title: "Channel" }} />
       <Stack.Screen name="meetings/[rec]" options={{ title: "Meeting" }} />
       <Stack.Screen name="meetings/instructions" options={{ title: "Reading instructions" }} />
       <Stack.Screen name="connections" options={{ title: "Connections" }} />
       <Stack.Screen name="issues" options={{ title: "Diagnostics" }} />
       <Stack.Screen name="settings" options={{ title: "Phone connection" }} />
-      <Stack.Screen name="cleanup" options={{ title: "Clean up" }} />
-      <Stack.Screen name="voice" options={{ title: "Talk to DAVE" }} />
     </Stack.Protected>
     <Stack.Screen name="pair" options={{ headerShown: false, presentation: paired ? "modal" : "card" }} />
   </Stack>;

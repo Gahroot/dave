@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent } from "react";
-import { AudioLines, Check, CheckCheck, Undo2, ShieldCheck, Copy, FileText, Hand, Mic, MicOff, Moon, Paperclip, PhoneOff, Send, Settings, Sun, X } from "lucide-react";
+import { AudioLines, Check, CheckCheck, ShieldCheck, Copy, FileText, Hand, Mic, MicOff, Moon, Paperclip, PhoneOff, Send, Settings, Sun, X } from "lucide-react";
 import { DaveMascot } from "../mascot/DaveMascot.tsx";
 import { LedText } from "../mascot/LedText.tsx";
 import { MoodGallery } from "../mascot/MoodGallery.tsx";
@@ -76,14 +76,12 @@ export function VoicePanel({ variant }: VoicePanelProps) {
       {themeError && <p className="voice-theme-error" role="alert">{themeError}</p>}
       <DaveMascot mood={mood} size={180} theme={theme} levels={voice.levels} className="voice-hero" />
       <LedText text={voiceStatusLabel(state)} tone={state.phase === "error" ? "oops" : active ? "lit" : "dim"} className="voice-led" />
-      <p className="voice-detail">{detail}{voice.error?.connect && <> <a href="#connections">Open Connections</a></>}</p>
+      <p className="voice-detail">{detail}{voice.error?.connect && <> <a href="#settings">Open Settings</a></>}</p>
       {live && voice.approval.on && <div className="voice-approval-banner" role="note">
         <ShieldCheck size={16} aria-hidden="true" /><span>{approvalAnnouncement(true)}</span>
         <button type="button" className="voice-button" onClick={() => voice.setApproval(false)} aria-label="Turn off Approve all">Turn off</button>
       </div>}
       <ul className="voice-chips" aria-label="What DAVE sees">
-        {voice.chips.decisions > 0 && <li className="voice-chip voice-chip-amber">{voice.chips.decisions} decision{voice.chips.decisions === 1 ? "" : "s"} waiting</li>}
-        {voice.chips.noFinishLine > 0 && <li className="voice-chip">{voice.chips.noFinishLine} without a finish line</li>}
         {voice.lookingAt && <li className="voice-chip voice-chip-violet">Looking at: {voice.lookingAt}</li>}
       </ul>
     </header>
@@ -125,10 +123,7 @@ function CardView({ card }: { card: VoiceCard }) {
   const voice = useVoice();
   if (card.kind === "action") return <div className={`voice-card voice-tone-${card.card.tone}`}>
     <strong>{card.card.title}</strong>{card.card.detail && <p>{card.card.detail}</p>}{card.card.link?.startsWith("#") && <a href={card.card.link}>Open</a>}
-    {card.undo && (card.undo.state === "done"
-      ? <p className="voice-card-state">Undone. The items are back.</p>
-      : <div className="voice-card-actions"><button type="button" className="voice-button" disabled={card.undo.state === "busy"} aria-label={`Undo: ${card.card.title}`} onClick={() => voice.undoCleanUp(card.id)}><Undo2 size={16} aria-hidden="true" />Undo</button>
-        {card.undo.state === "failed" && <span className="voice-card-state" role="alert">Undo did not go through. Try again or use Clean up.</span>}</div>)}
+    {card.undo && <p className="voice-card-state">To undo it, open the channel and use Recent changes.</p>}
   </div>;
   if (card.kind === "approval") return <div className="voice-card voice-tone-amber">
     <strong>Approve all for this session?</strong><p>DAVE makes changes without asking until this conversation ends. Only you can turn this on.</p>

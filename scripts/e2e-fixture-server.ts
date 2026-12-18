@@ -35,6 +35,8 @@ import { memoryKeyStore } from "../src/meetings/credentials.ts";
 import { meetingStore } from "../src/meetings/store.ts";
 import { openDb } from "../src/db/index.ts";
 import { canonicalPath } from "../src/core/canonical-path.ts";
+import { repo as makeRepo } from "../src/db/repo.ts";
+import { intelService } from "../src/intel/service.ts";
 
 const MARKER = ".dave-e2e-fixture";
 const fail = (message: string): never => { console.error(`e2e-fixture: ${message}`); process.exit(1); };
@@ -54,6 +56,18 @@ if (process.env.HOME !== home || process.env.PCC_HOME !== appHome) {
   child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 } else {
   await main();
+}
+
+type Call = (url: string, payload?: object) => Promise<any>;
+async function seedChannels(post: Call, get: Call, nameA: string, nameB: string): Promise<void> {
+  const northline = (await post("/api/channels", { name: "Northline Advisors", client: "Northline", kind: "client", purpose: "Phase 1 acceptance of the export. Leave the sales calls out.", group: "Clients" })).channel.id as string;
+  await post("/api/channels", { name: "Fieldstone Services", client: "Fieldstone", kind: "client", group: "Clients" });
+  await post("/api/channels", { name: "Daybook", kind: "internal", group: "Products" });
+  const catalog = await get("/api/channels/catalog?q=") as { projects: { id: string; name: string }[] };
+  const items = catalog.projects.filter((p) => p.name === nameA || p.name === nameB)
+    .map((p) => ({ kind: "project", ref: p.id, role: p.name === nameB ? "comparison" : "primary", roleNote: p.name === nameB ? "old importer, comparison only" : null }));
+  if (items.length) await post(`/api/channels/${northline}/sources`, { items });
+  await post(`/api/channels/${northline}/talk`, { text: "Northline: the totals still didn't match on Friday. Jen sends another sample Wednesday. Don't start Phase 2 yet." });
 }
 
 async function freePort(): Promise<number> {
@@ -143,16 +157,32 @@ async function main(): Promise<void> {
     // 3. A human-only step → listed, never executable.
     item.run("mi-e2e000000000000000000003", "900001", "commitment", "Schedule the training walkthrough with the client team",
       "Let us book a walkthrough with my whole team next week please", 180, "Owner", "me", pA, day(5), "firm", at, at);
+
+    // The reconcile and Decisions routes are retired (docs/channels.md), so the fixture seeds the old plan in-process:
+    // reconcile once, then confirm the promises DAVE heard, so the build is "confirmed".
+    const repo = makeRepo(db);
+    const intel = intelService(db, { latest: () => repo.latest() });
+    try {
+      await intel.reconcile();
+      for (const projectId of [pA, pB]) {
+        for (const p of intel.projectIntel(projectId).proposals.filter((x) => x.kind === "new_commitment" && x.status === "pending")) intel.resolveProposal(p.id, true, null);
+      }
+    } finally { intel.close(); }
   } finally { db.close(); }
 
-  await post("/api/intel/reconcile");
-  // The owner confirms the promises DAVE heard (Decisions → accept), so the build is "confirmed".
-  for (const projectId of new Set((await app.inject({ url: "/api/intel/focus", headers })).json().projects.map((p: { projectId: string }) => p.projectId))) {
-    const pi = (await app.inject({ url: `/api/intel/projects/${projectId}`, headers })).json() as { proposals: { id: string; kind: string; status: string }[] };
-    for (const p of pi.proposals.filter((x) => x.kind === "new_commitment" && x.status === "pending")) await post(`/api/intel/proposals/${p.id}/accept`);
-  }
   const list = (await app.inject({ url: "/api/intel/proposals", headers })).json() as { proposals: { executable: boolean; targets: unknown[] }[] };
   if (!list.proposals.some((p) => p.executable && p.targets.length === 2)) fail("seeding did not yield an executable two-repository proposal");
+
+  // Optional synthetic channel portfolio for browser checks of the web UI (DAVE_FIXTURE_CHANNELS=1). Owner-created only:
+  // three channels in the owner's order, one with sources and an owner update. Talk falls back to a saved note (no model).
+  if (process.env.DAVE_FIXTURE_CHANNELS === "1") {
+    const get = async (url: string) => {
+      const res = await app.inject({ url, headers });
+      if (res.statusCode >= 400) fail(`${url} → ${res.statusCode} ${res.body}`);
+      return res.json();
+    };
+    await seedChannels(post, get, nameA, nameB);
+  }
 
   console.log(`DAVE_FIXTURE_READY ${origin}`);
   let stopping = false;

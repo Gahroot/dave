@@ -13,24 +13,22 @@ import { AccessibilityInfo } from "react-native";
 import { useGlobalSearchParams, usePathname, useRouter, type Href } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { File } from "expo-file-system";
-import type { FocusState } from "../../../../src/intel/types.ts";
 import type { DaveLevels } from "../../../../src/ui/mascot/types.ts";
 import { LIMITS, type ApprovalState, type ApprovalVia, type DocumentMeta, type EndReason, type StartSessionResponse, type ToolCallResponse, type VoiceMode, type VoiceSettings, type VoiceStatus } from "../../../../src/voice/types.ts";
 import { INITIAL_VOICE_STATE, isActive, phaseAnnouncement, voiceReducer, type VoiceState } from "../../../../src/ui/voice/machine.ts";
 import {
-  appendCard, appendLine, approvalAnnouncement, approvalNote, cardsFromToolResponse, confirmNote, contextNote, documentTextNote, focusChips,
-  focusUpdateNote, imageSendable, openConfirmIds, sharedNote, transcriptOf, UNDO_NOTE, undoState, updateCard, USER_WORDS_WAIT_MS,
-  type FocusChips, type TimelineEntry, type VoiceCard,
+  appendCard, appendLine, approvalAnnouncement, approvalNote, cardsFromToolResponse, confirmNote, contextNote, documentTextNote,
+  imageSendable, openConfirmIds, sharedNote, transcriptOf, UNDO_NOTE, undoState, updateCard, USER_WORDS_WAIT_MS,
+  type TimelineEntry, type VoiceCard,
 } from "../../../../src/ui/voice/model.ts";
 import { createRealtimeSession, type RealtimeSession } from "../../../../src/ui/voice/realtime-session.ts";
 import { ApiError, describeError } from "../../lib/api";
 import { useApi } from "../../lib/connection";
-import { announceDataChanged, onDataChanged } from "../../lib/data-events";
+import { announceDataChanged } from "../../lib/data-events";
 import { bytesToBase64, CONNECT_REASONS, isModelImageType, mimeOf, NOT_AVAILABLE_MESSAGE, phonePageContext, unavailableReason, webRouteToPhoneHref, type RouteParams } from "./model";
 import { playChime } from "./sounds";
 import { connectTransport, TransportError, type Transport } from "./transport";
 
-const FOCUS_POLL_MS = 90_000;
 const IDLE_END_MS = 5 * 60_000;
 const DOC_POLL_MS = 1_000;
 const DOC_POLL_TRIES = 45;
@@ -49,8 +47,6 @@ export type VoiceContextValue = {
   muted: boolean;
   holding: boolean;
   error: VoiceError | null;
-  chips: FocusChips;
-  lookingAt: string | null;
   levels: DaveLevels;
   start: () => void;
   end: (reason?: EndReason) => void;
@@ -115,7 +111,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false);
   const [holding, setHolding] = useState(false);
   const [error, setError] = useState<VoiceError | null>(null);
-  const [focus, setFocus] = useState<FocusState | null>(null);
   const [mode, setMode] = useState<VoiceMode>("hands_free");
   const [levels, setLevels] = useState<DaveLevels>(ZERO_LEVELS);
   const [approval, setApprovalState] = useState<{ on: boolean; via: ApprovalVia | null }>({ on: false, via: null });
@@ -125,7 +120,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const live = useRef<Live | null>(null);
   const unmounted = useRef(new AbortController());
   const entriesRef = useRef<TimelineEntry[]>([]);
-  const focusRef = useRef<FocusState | null>(null);
   const lastSpeech = useRef(Date.now());
   const seq = useRef(0);
   const statusRef = useRef<VoiceStatus | null>(null);
@@ -338,29 +332,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (lastContextKey.current === contextKey) return;
     lastContextKey.current = contextKey;
     if (phase !== "live") return;
-    const ctx = contextRef.current;
-    const name = ctx.projectId ? focusRef.current?.projects.find((p) => p.projectId === ctx.projectId)?.projectName ?? null : null;
-    live.current?.session.notify(contextNote(ctx, name));
+    live.current?.session.notify(contextNote(contextRef.current, null));
   }, [contextKey, phase]);
-
-  // Live updates from the focus queue.
-  useEffect(() => {
-    if (phase !== "live") return;
-    const ac = new AbortController();
-    const poll = () => {
-      void apiRef.current.get<FocusState>("/api/intel/focus", { signal: ac.signal }).then((next) => {
-        if (ac.signal.aborted) return;
-        const note = focusUpdateNote(focusRef.current, next);
-        focusRef.current = next;
-        setFocus(next);
-        if (note) live.current?.session.notify(note);
-      }, () => undefined);
-    };
-    poll();
-    const timer = setInterval(poll, FOCUS_POLL_MS);
-    const stop = onDataChanged((scopes) => { if (scopes.some((s) => s === "intel" || s === "meetings")) poll(); });
-    return () => { ac.abort(); clearInterval(timer); stop(); };
-  }, [phase]);
 
   // Idle auto-end in hands-free mode.
   useEffect(() => {
@@ -497,14 +470,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (!live.current && status) setMode(status.settings.mode); }, [status]);
 
-  const lookingAtId = context.projectId;
-  const lookingAt = lookingAtId ? focus?.projects.find((p) => p.projectId === lookingAtId)?.projectName ?? null : null;
-
   const value = useMemo<VoiceContextValue>(() => ({
-    state, entries, caption, status, settings: status?.settings ?? null, mode, muted, holding, error, chips: focusChips(focus), lookingAt, levels,
+    state, entries, caption, status, settings: status?.settings ?? null, mode, muted, holding, error, levels,
     start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings, reloadStatus,
     approval, setApproval, approveOnStart, setApproveOnStart, undoCleanUp,
-  }), [state, entries, caption, status, mode, muted, holding, error, focus, lookingAt, levels, start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings, reloadStatus, approval, setApproval, approveOnStart, undoCleanUp]);
+  }), [state, entries, caption, status, mode, muted, holding, error, levels, start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings, reloadStatus, approval, setApproval, approveOnStart, undoCleanUp]);
 
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>;
 }

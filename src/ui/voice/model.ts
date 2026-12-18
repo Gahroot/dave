@@ -120,7 +120,8 @@ export function contextNote(context: PageContext, projectName: string | null): s
 
 export function pageContext(hash: string): PageContext {
   const route = parseRoute(hash);
-  return { route: route.destination, projectId: route.project ?? (route.destination === "projects" ? route.id : null) };
+  // The server reads the first path segment as the page; the channel id rides along after it.
+  return { route: route.destination === "channel" && route.channelId ? `channel/${route.channelId}` : route.destination, projectId: null };
 }
 
 /** Compares two focus snapshots and describes what is new, or null when nothing worth saying changed. */

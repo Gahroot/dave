@@ -1,8 +1,7 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { Bot, Check, CircleSlash, ExternalLink, Handshake, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
+import { Check, CircleSlash, ExternalLink, Handshake, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
 import type { MeetingItem } from "../../meetings/types.ts";
 import { IDEA_KIND_LABELS, ITEM_KIND_LABELS, ITEM_STATUS_LABELS, promiseGroup, shortDay, timestamp } from "../meetings-model.ts";
-import { routeLink } from "../navigation.ts";
 import { StatusIcon, StatusMark } from "./Status.tsx";
 import { Avatar } from "../sections/ask/Atmosphere.tsx";
 import { ITEM_KIND, ITEM_STATUS, PROMISE_GROUP, hasRail, type StatusSpec } from "../status.ts";
@@ -23,11 +22,13 @@ function leadSpec(item: MeetingItem, now: Date): StatusSpec {
  * One promise, client ask or decision: the words that were said, where, and the
  * owner's options. DAVE never closes anything here without a click.
  */
-export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, showProject = true, showMeeting = true, showKind = true, flag = "" }: {
-  item: MeetingItem; busy: boolean; onAction: (item: MeetingItem, action: ItemAction) => void;
+export function MeetingItemRow({ item, busy = false, onAction, onStrength, showProject = true, showMeeting = true, showKind = true, flag = "" }: {
+  item: MeetingItem; busy?: boolean;
+  /** Absent: the item is shown as evidence only, with no buttons (the meeting page in the Library). */
+  onAction?: (item: MeetingItem, action: ItemAction) => void;
   /** When set, offers "It's a promise" on an idea and "Just an idea" on a promise. */
   onStrength?: (item: MeetingItem, strength: ItemStrength) => void;
-  returnTo: string; showProject?: boolean; showMeeting?: boolean;
+  showProject?: boolean; showMeeting?: boolean;
   /** Off where a heading already names the kind. */
   showKind?: boolean;
   /** A short state such as "Overdue", shown before the kind. */
@@ -35,11 +36,11 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
 }) {
   const textId = `meeting-item-${item.id}`;
   const act = (action: ItemAction, label: string, variant: "default" | "filled" | "subtle" = "default", icon?: React.ReactNode) =>
-    <Button key={action} variant={variant} color={variant === "subtle" ? "dark" : undefined} leftSection={icon} disabled={busy} aria-describedby={textId} onClick={() => onAction(item, action)}>{label}</Button>;
+    <Button key={action} variant={variant} color={variant === "subtle" ? "dark" : undefined} leftSection={icon} disabled={busy} aria-describedby={textId} onClick={() => onAction?.(item, action)}>{label}</Button>;
   const actions = [];
   const idea = item.strength === "tentative";
   const closed = item.status === "done" || item.status === "dropped";
-  if (item.kind !== "decision") {
+  if (onAction && item.kind !== "decision") {
     if (item.status === "looks_done") actions.push(act("confirm", item.suggestedStatus === "dropped" ? "Yes, it was dropped" : "Yes, it's done", "filled", <Check size={16} aria-hidden="true" />), act("not_yet", "Not yet", "default", <Undo2 size={16} aria-hidden="true" />));
     else if (closed) actions.push(act("open", "Reopen", "default", <RotateCcw size={16} aria-hidden="true" />));
     else if (item.status === "open" && idea) actions.push(act("dropped", "Dismiss", "subtle", <CircleSlash size={16} aria-hidden="true" />));
@@ -77,7 +78,6 @@ export function MeetingItemRow({ item, busy, onAction, onStrength, returnTo, sho
         </blockquote>
         {item.feature && <details className="quiet-details"><summary>Idea: {item.feature.title}</summary><Stack gap={4}><Text size="sm">{item.feature.outcome}</Text><ul className="meeting-checks">{item.feature.acceptance.map(check => <li key={check}><Text size="sm">{check}</Text></li>)}</ul></Stack></details>}
         {item.statusNote && (item.status === "looks_done" || item.status === "planned" || item.statusSource !== "model") && <Text size="sm" c="dimmed">{item.statusNote}</Text>}
-        {item.status === "planned" && item.agentRunId && <Group><Button component="a" variant="default" leftSection={<Bot size={16} aria-hidden="true" />} href={routeLink("agents", { return: returnTo }, item.agentRunId)}>View agent run history</Button></Group>}
         {actions.length > 0 && <Group gap="xs">{actions}</Group>}
       </Stack>
     </div>

@@ -3,60 +3,36 @@
  * provider, the dock and the /voice screen, and tested from the repo root
  * (test/mobile-voice.test.ts).
  *
- * The voice server only understands the web's hash routes (#focus?project=…),
+ * The voice server only understands the web's hash routes (#channel/ch-…, #library?…),
  * so the phone translates its own expo-router paths both ways.
  */
 import { pageContext } from "../../../../src/ui/voice/model.ts";
-import { parseRoute } from "../../../../src/ui/navigation.ts";
+import { channelLink, homeLink, libraryLink, parseRoute, settingsLink } from "../../../../src/ui/navigation.ts";
+import { isId } from "../../../../src/channels/types.ts";
 import type { DocumentMeta, PageContext, VoiceHistoryEntry } from "../../../../src/voice/types.ts";
 
 export type RouteParams = Readonly<Record<string, string | readonly string[] | undefined>>;
 
-const IDENTIFIER = /^[a-zA-Z0-9_-]{1,200}$/;
 const RECORDING = /^\d{1,20}$/;
-const RUN_ID = /^[a-f0-9-]{36}$/;
-const SECTIONS = ["promises", "asks", "list", "instructions"] as const;
-const BUCKETS = ["overdue_promises", "stale_promises", "looks_done", "old_asks", "meeting_decisions"] as const;
-const DESTINATIONS = new Set(["focus", "queue", "projects", "agents", "meetings", "cleanup", "connections", "issues", "voice"]);
-
-const first = (value: string | readonly string[] | undefined): string | null => {
-  const v = typeof value === "string" ? value : value?.[0];
-  return v === undefined || v === "" ? null : v;
-};
-const id = (value: string | null | undefined): string | null => value && IDENTIFIER.test(value) ? value : null;
-const query = (values: Record<string, string | null>): string => {
-  const parts = Object.entries(values).flatMap(([k, v]) => v === null ? [] : [`${k}=${encodeURIComponent(v)}`]);
-  return parts.length ? `?${parts.join("&")}` : "";
-};
 
 /**
- * The web hash route for a phone screen, e.g. "/project/p1" → "#projects?id=p1".
- * Screens with no web counterpart (More, Phone connection, pairing) count as Focus.
+ * The web hash route for a phone screen (src/ui/navigation.ts), e.g. "/meetings/42" →
+ * "#library?section=meetings&rec=42", "/channel/ch-…" → "#channel/ch-…". Screens with no web
+ * counterpart (More, Phone connection, pairing) report Settings; anything else reports home.
  */
-export function phonePathToWebRoute(pathname: string, params: RouteParams = {}): string {
+export function phonePathToWebRoute(pathname: string, _params: RouteParams = {}): string {
   const segments = pathname.split("?")[0]?.split("/").filter((s) => s !== "" && !s.startsWith("(")) ?? [];
   const [head = "", second, third] = segments;
-  if (third !== undefined) return "#focus";
+  if (third !== undefined) return homeLink();
   switch (head) {
-    case "": return "#focus";
-    case "focus": return `#focus${query({ project: id(second) })}`;
-    case "queue": return second === undefined ? "#queue" : "#focus";
-    case "projects": return "#projects";
-    case "project": return `#projects${query({ id: id(second) })}`;
-    case "delivery": { const p = id(second); return p ? `#projects${query({ id: p, tab: "delivery" })}` : "#projects"; }
-    case "meetings": {
-      if (second === "instructions") return "#meetings?section=instructions";
-      if (second !== undefined) return RECORDING.test(second) ? `#meetings?rec=${second}` : "#meetings";
-      const section = first(params.section);
-      return SECTIONS.find((s) => s === section && s !== "promises") ? `#meetings?section=${section}` : "#meetings";
-    }
-    case "agents": {
-      if (second === undefined) return "#agents";
-      return RUN_ID.test(second) ? `#agents/${second}` : "#agents";
-    }
-    case "cleanup": { const bucket = first(params.bucket); return `#cleanup${query({ bucket: BUCKETS.find((b) => b === bucket) ?? null })}`; }
-    case "connections": case "issues": case "voice": return second === undefined ? `#${head}` : "#focus";
-    default: return "#focus";
+    case "channel": return second && isId("channel", second) ? channelLink(second) : homeLink();
+    case "meetings":
+      if (second === "instructions") return libraryLink("meetings", { view: "instructions" });
+      return libraryLink("meetings", { rec: second !== undefined && RECORDING.test(second) ? second : null });
+    case "issues": return settingsLink("diagnostics");
+    case "connections": case "more": case "settings": case "pair": return settingsLink();
+    case "voice": return "#voice";
+    default: return homeLink();
   }
 }
 
@@ -65,34 +41,30 @@ export function phonePageContext(pathname: string, params: RouteParams = {}): Pa
   return pageContext(phonePathToWebRoute(pathname, params));
 }
 
-/** The phone screen for a UI `navigate` directive (a web hash route); null for anything unknown. */
+/**
+ * The phone screen for a UI `navigate` directive (a web hash route); null for anything unknown.
+ * Retired hashes (#focus, #queue, #projects, #cleanup, …) follow the web's redirect to their replacement.
+ */
 export function webRouteToPhoneHref(hash: string): string | null {
   if (typeof hash !== "string" || !hash.startsWith("#") || hash.length > 2000) return null;
-  const base = hash.slice(1).split(/[?/]/)[0] ?? "";
-  if (!DESTINATIONS.has(base)) return null;
-  const route = parseRoute(hash);
+  const first = parseRoute(hash);
+  const route = first.redirect ? parseRoute(first.redirect) : first;
   switch (route.destination) {
-    case "focus": return route.project ? `/focus/${route.project}` : "/(tabs)";
-    case "queue": return "/(tabs)/queue";
-    case "projects": return route.id ? `/project/${route.id}` : "/(tabs)/projects";
-    case "meetings":
+    case "home": return "/(tabs)";
+    case "channel": return route.channelId ? `/channel/${route.channelId}` : "/(tabs)";
+    case "library":
+      if (route.section !== "meetings") return "/(tabs)/meetings";
       if (route.rec) return `/meetings/${route.rec}`;
-      return route.section === "promises" ? "/(tabs)/meetings" : `/(tabs)/meetings?section=${route.section}`;
-    case "agents":
-      if (route.runId) return `/agents/${route.runId}`;
-      // The retired Agent desk has no composer or settings screens: those links open its history.
-      return "/agents";
-    case "cleanup": return route.bucket ? `/cleanup?bucket=${route.bucket}` : "/cleanup";
-    case "connections": return "/connections";
-    case "issues": return "/issues";
-    case "ask": return null;
+      return route.meetings === "instructions" ? "/meetings/instructions" : "/(tabs)/meetings";
+    case "settings": return route.settings === "diagnostics" ? "/issues" : "/(tabs)/more";
     case "voice": return "/voice";
+    default: return null;
   }
 }
 
 /** Screens that show the tab bar (the dock floats above it). */
 export function isTabPath(pathname: string): boolean {
-  return pathname === "/" || pathname === "/queue" || pathname === "/projects" || pathname === "/meetings" || pathname === "/more";
+  return pathname === "/" || pathname === "/voice" || pathname === "/meetings" || pathname === "/more";
 }
 
 /** The dock hides where it would cover the voice page itself or pairing. */
@@ -176,14 +148,6 @@ export function documentSummary(doc: DocumentMeta, imageSent: boolean): string {
 
 export function historySummary(entry: VoiceHistoryEntry): string {
   return entry.summary ?? `${entry.lines} lines, ${entry.actions} actions`;
-}
-
-export function chipLabels(chips: { decisions: number; noFinishLine: number }, lookingAt: string | null): { text: string; tone: "amber" | "gray" | "violet" }[] {
-  const out: { text: string; tone: "amber" | "gray" | "violet" }[] = [];
-  if (chips.decisions > 0) out.push({ text: `${chips.decisions} decision${chips.decisions === 1 ? "" : "s"} waiting`, tone: "amber" });
-  if (chips.noFinishLine > 0) out.push({ text: `${chips.noFinishLine} without a finish line`, tone: "gray" });
-  if (lookingAt) out.push({ text: `Looking at: ${lookingAt}`, tone: "violet" });
-  return out;
 }
 
 /** Same wording as the web transport. */

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "expo-router";
-import { ArrowRight, Ban, RefreshCw, Smartphone } from "lucide-react-native";
+import { Ban, RefreshCw, Smartphone } from "lucide-react-native";
 import { useResource } from "../../lib/useResource";
 import { Banner, Button, Caption, Inline, Muted, Panel, Row, Screen, Small } from "../../ui/primitives";
 import { StatusMark } from "../../ui/status";
@@ -39,6 +39,5 @@ export function ConnectionsScreen() {
       <Small>{status?.claude.error ?? "Claude remains unavailable until verified official-runtime isolation is supported."}</Small>
       <Caption>No Claude login or inference is started here. No Anthropic API-key fallback. Credentials and subscription billing remain owned by the official Claude application.</Caption>
     </Panel>
-    <Button title="Choose project goal and planning model" icon={ArrowRight} variant="subtle" onPress={() => router.push("/projects")} />
   </Screen>;
 }

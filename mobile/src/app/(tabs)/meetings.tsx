@@ -1,9 +1,6 @@
-import { useLocalSearchParams } from "expo-router";
-import { MeetingsScreen } from "../../features/meetings/MeetingsScreen";
-import { parseSection } from "../../features/meetings/model";
+import { LibraryScreen } from "../../features/meetings/LibraryScreen";
 
-/** Meetings tab. Optional `?section=promises|asks|list|instructions`. */
-export default function MeetingsTab() {
-  const { section } = useLocalSearchParams<{ section?: string }>();
-  return <MeetingsScreen initialSection={parseSection(section)} />;
+/** Library: history search and meetings, read-only. (Route stays /meetings so meeting links keep working.) */
+export default function LibraryTab() {
+  return <LibraryScreen />;
 }

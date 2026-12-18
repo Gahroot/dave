@@ -22,7 +22,7 @@ import { MoodGallery } from "../mascot/MoodGallery";
 import { BottomSpacer, Button, Caption, Divider, EmptyState, IconButton, LoadingState, Muted, SelectField, Small, Toggle, tick } from "../../ui/primitives";
 import { colors, radius, space, text, tints, tones, touch } from "../../ui/theme";
 import type { Tone } from "../../../../src/ui/status.ts";
-import { chipLabels, documentSummary, historySummary, imageDataUri, webRouteToPhoneHref } from "./model";
+import { documentSummary, historySummary, imageDataUri, webRouteToPhoneHref } from "./model";
 import { useVoice, type PickedFile } from "./VoiceProvider";
 
 export function VoiceScreen() {
@@ -50,7 +50,6 @@ export function VoiceScreen() {
       { text: "Cancel", style: "cancel" },
     ]);
   };
-  const chips = chipLabels(voice.chips, voice.lookingAt);
 
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
     <View style={styles.top}>
@@ -67,9 +66,6 @@ export function VoiceScreen() {
         <ShieldCheck size={16} color={tones.amber} />
         <Text style={[text.small, styles.flex]}>{approvalAnnouncement(true)}</Text>
         <Button title="Turn off" compact onPress={() => voice.setApproval(false)} accessibilityLabel="Turn off Approve all" />
-      </View>}
-      {chips.length > 0 && <View style={styles.chips} accessibilityLabel="What DAVE sees">
-        {chips.map((c) => <View key={c.text} style={[styles.chip, { borderColor: tones[c.tone] }]}><Text style={text.caption}>{c.text}</Text></View>)}
       </View>}
     </View>
 
@@ -159,7 +155,7 @@ function CardView({ card }: { card: VoiceCard }) {
         ? <Caption>Undone. The items are back.</Caption>
         : <View style={styles.actions}>
           <Button title="Undo" icon={Undo2} compact disabled={card.undo.state === "busy"} loading={card.undo.state === "busy"} accessibilityLabel={`Undo: ${card.card.title}`} onPress={() => voice.undoCleanUp(card.id)} />
-          {card.undo.state === "failed" && <Text style={text.caption} accessibilityRole="alert">Undo did not go through. Try again or use Clean up.</Text>}
+          {card.undo.state === "failed" && <Text style={text.caption} accessibilityRole="alert">Undo did not go through. Try again.</Text>}
         </View>)}
     </Card>;
   }
@@ -298,8 +294,6 @@ const styles = StyleSheet.create({
   hero: { flexDirection: "row", alignItems: "center", gap: space.md },
   heroText: { flex: 1, gap: space.xs, alignItems: "flex-start" },
   approval: { flexDirection: "row", alignItems: "center", gap: space.sm, borderLeftWidth: 3, borderRadius: radius.md, padding: space.sm },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
-  chip: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: space.xxs, backgroundColor: colors.surface },
   log: { flex: 1 },
   logContent: { padding: space.lg, gap: space.sm },
   line: { gap: space.xxs, padding: space.sm, borderRadius: radius.md, maxWidth: "92%" },

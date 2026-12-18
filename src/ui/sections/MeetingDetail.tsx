@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Group, List, Modal, NativeSelect, Stack, Text } from "@mantine/core";
 import { Calendar, FileText, Folder, Lightbulb, Play, Sparkles, Trash2 } from "lucide-react";
 import { StatusMark } from "../components/Status.tsx";
@@ -6,11 +6,11 @@ import { ITEM_KIND, MEETING_STATUS as MEETING_MARK } from "../status.ts";
 import type { MeetingDetail as Detail, MeetingItem, MeetingsState } from "../../meetings/types.ts";
 import { deliveryApi } from "../delivery-api.ts";
 import { attendeeFaces, companyDomains, IDEAS_LABEL, ITEM_KIND_LABELS, MEETING_STATUS_LABELS, splitByStrength } from "../meetings-model.ts";
-import { routeLink } from "../navigation.ts";
+import { libraryLink, settingsLink } from "../navigation.ts";
 import { DetailHeader, PanelHead } from "../components/WorkspacePrimitives.tsx";
-import { MeetingItemRow, type ItemAction, type ItemStrength } from "../components/MeetingItemRow.tsx";
+import { MeetingItemRow } from "../components/MeetingItemRow.tsx";
 import { MeetingDisclosure } from "../components/MeetingDisclosure.tsx";
-import { Avatar, Celebration, DaveNote } from "./ask/Atmosphere.tsx";
+import { Avatar, DaveNote } from "./ask/Atmosphere.tsx";
 import "./meetings.css";
 
 type Choices = { projects: { id: string; name: string }[] };
@@ -24,8 +24,6 @@ export function MeetingDetail({ recordingId, back, state, onChanged, paused }: {
   const [choices, setChoices] = useState<Choices | null>(null);
   const [project, setProject] = useState(""), [remember, setRemember] = useState(false);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [version, setVersion] = useState(0);
-  const [celebrate, setCelebrate] = useState("");
-  const clearCelebrate = useCallback(() => setCelebrate(""), []);
   const [reviewing, setReviewing] = useState(false), [agreed, setAgreed] = useState(false), [forgetting, setForgetting] = useState(false);
   const lock = useRef(false);
   const reload = () => setVersion(v => v + 1);
@@ -69,9 +67,6 @@ export function MeetingDetail({ recordingId, back, state, onChanged, paused }: {
     const body = consent && state ? { consentVersion: state.analysis.disclosure.version } : {};
     if (await run(() => deliveryApi(`/api/meetings/recordings/${encodeURIComponent(recordingId)}/analyze`, body), "Analysis started. This page updates when it finishes.")) { setReviewing(false); setAgreed(false); }
   };
-  const onAction = (item: MeetingItem, action: ItemAction) => void run(() => deliveryApi(`/api/meetings/items/${encodeURIComponent(item.id)}/status`, { action }), "Saved.").then(ok => { if (ok && (action === "confirm" || action === "done")) setCelebrate(item.kind === "commitment" && item.suggestedStatus !== "dropped" ? "Done! One promise kept." : "Nice, that one is closed."); });
-  const onStrength = (item: MeetingItem, strength: ItemStrength) => void run(() => deliveryApi(`/api/meetings/items/${encodeURIComponent(item.id)}/strength`, { strength }),
-    strength === "firm" ? "Marked as a promise. It is back in your plan and Inbox." : "Marked as an idea. It no longer counts as a promise.");
   const saveProject = () => void run(() => deliveryApi(`/api/meetings/recordings/${encodeURIComponent(recordingId)}/project`, { projectId: project || null, remember: remember && !!project }), remember ? "Project saved and remembered for this company." : "Project saved.");
   const forget = async () => { if (await run(() => deliveryApi(`/api/meetings/recordings/${encodeURIComponent(recordingId)}/forget`, {}), "Meeting forgotten.")) location.hash = back; };
 
@@ -86,8 +81,7 @@ export function MeetingDetail({ recordingId, back, state, onChanged, paused }: {
   const link = detail.url ?? detail.shareUrl;
   const when = new Date(detail.startedAt ?? detail.createdAt);
   const minutes = detail.startedAt && detail.endedAt ? Math.round((Date.parse(detail.endedAt) - Date.parse(detail.startedAt)) / 60_000) : null;
-  const here = routeLink("meetings", { section: "list", rec: recordingId });
-  // Promises, asks and agreed decisions first; ideas wait in a collapsed group and never count.
+  // What was said, as evidence: commitments, asks and decisions first; ideas in a collapsed group.
   const { firm, ideas } = splitByStrength(detail.items);
   const byKind = KIND_ORDER.map(kind => ({ kind, items: firm.filter(i => i.kind === kind) })).filter(g => g.items.length > 0);
 
@@ -107,14 +101,14 @@ export function MeetingDetail({ recordingId, back, state, onChanged, paused }: {
     </div>
     {byKind.length > 0 && <div className="count-strip" role="group" aria-label="Found in this meeting">{byKind.map(group => <StatusMark key={group.kind} spec={ITEM_KIND[group.kind]}><strong>{group.items.length}</strong> {ITEM_KIND_LABELS[group.kind].toLowerCase()}{group.items.length > 1 ? "s" : ""}</StatusMark>)}</div>}
     {error && <Alert color="red" title="Action needs attention" role="alert">{error}</Alert>}
-    {celebrate ? <Celebration message={celebrate} onDone={clearCelebrate} /> : notice && <Text size="sm" role="status" className="feedback-line">{notice}</Text>}
+    {notice && <Text size="sm" role="status" className="feedback-line">{notice}</Text>}
 
     <Group gap="xs">
       {canAnalyze && !analyzing && <Button leftSection={<Sparkles size={16} aria-hidden="true" />} disabled={busy || !openAI} onClick={() => autoOn ? void analyze(false) : setReviewing(true)}>{detail.status === "analyzed" ? "Analyze again" : "Analyze meeting"}</Button>}
       {(detail.status === "skipped" || detail.status === "unavailable") && <Button variant="default" disabled={busy} onClick={() => void run(() => deliveryApi(`/api/meetings/recordings/${encodeURIComponent(recordingId)}/retry`, {}), detail.transcriptBytes ? "Included. You can analyze it now." : "DAVE will fetch the transcript on the next check.")}>{detail.transcriptBytes ? "Include this meeting" : "Import transcript anyway"}</Button>}
       <Button variant="subtle" color="red" leftSection={<Trash2 size={16} aria-hidden="true" />} disabled={busy} onClick={() => setForgetting(true)}>Forget meeting</Button>
     </Group>
-    {canAnalyze && !openAI && <Text size="sm">To analyze meetings, connect or restore OpenAI in <a href={routeLink("connections")}>Connections</a>.</Text>}
+    {canAnalyze && !openAI && <Text size="sm">To analyze meetings, connect or restore OpenAI in <a href={settingsLink()}>Settings</a>.</Text>}
 
     <section aria-labelledby="meeting-project-title" className="app-panel">
       <PanelHead id="meeting-project-title" title="Project" spec={{ tone: detail.projectId ? "blue" : "gray", icon: Folder, label: "" }} />
@@ -134,14 +128,14 @@ export function MeetingDetail({ recordingId, back, state, onChanged, paused }: {
 
     {byKind.map(group => <section key={group.kind} aria-labelledby={`kind-${group.kind}`} className="meeting-group app-panel">
       <PanelHead id={`kind-${group.kind}`} title={`${ITEM_KIND_LABELS[group.kind]}${group.items.length > 1 ? "s" : ""}`} spec={ITEM_KIND[group.kind]} count={group.items.length} />
-      <ul className="meeting-list mt-stagger">{group.items.map(item => <MeetingItemRow key={item.id} item={item} busy={busy} onAction={onAction} onStrength={onStrength} returnTo={here} showMeeting={false} showKind={false} showProject={item.projectId !== detail.projectId} />)}</ul>
+      <ul className="meeting-list mt-stagger">{group.items.map(item => <MeetingItemRow key={item.id} item={item} showMeeting={false} showKind={false} showProject={item.projectId !== detail.projectId} />)}</ul>
     </section>)}
     {ideas.length > 0 && <details className="panel-disclosure meeting-ideas app-panel" aria-label={IDEAS_LABEL}>
       <summary><Lightbulb size={16} aria-hidden="true" /> {IDEAS_LABEL} ({ideas.length})</summary>
-      <Text size="sm" c="dimmed" className="panel-body">Maybes and brainstorming from this meeting. They make no Inbox rows, follow-up checks or plan commitments until you mark one as a promise.</Text>
-      <ul className="meeting-list">{ideas.map(item => <MeetingItemRow key={item.id} item={item} busy={busy} onAction={onAction} onStrength={onStrength} returnTo={here} showMeeting={false} showProject={item.projectId !== detail.projectId} />)}</ul>
+      <Text size="sm" c="dimmed" className="panel-body">Maybes and brainstorming from this meeting. They are kept for reference and never become work on their own.</Text>
+      <ul className="meeting-list">{ideas.map(item => <MeetingItemRow key={item.id} item={item} showMeeting={false} showProject={item.projectId !== detail.projectId} />)}</ul>
     </details>}
-    {detail.status === "analyzed" && byKind.length === 0 && ideas.length === 0 && <div className="app-panel"><DaveNote mood="happy" title="Nothing to track from this meeting">No promises, client asks or decisions about project work were found.</DaveNote></div>}
+    {detail.status === "analyzed" && byKind.length === 0 && ideas.length === 0 && <div className="app-panel"><DaveNote mood="happy" title="Nothing notable in this meeting">No commitments, client asks or decisions about project work were found.</DaveNote></div>}
 
     <Modal opened={reviewing && !!state} onClose={() => { setReviewing(false); setAgreed(false); }} title="Analyze this meeting?" centered size="lg">
       {state && <Stack>

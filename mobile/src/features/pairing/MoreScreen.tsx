@@ -1,10 +1,10 @@
 /**
- * More: the paired Mac, the secondary destinations from the web rail, and a
- * full project rescan (the web's refresh, POST /api/refresh).
+ * More: settings. The paired Mac, connections, meeting reading instructions, diagnostics,
+ * and a full project rescan (the web's refresh, POST /api/refresh).
  */
 import { useEffect, useRef, useState } from "react";
 import { router, type Href } from "expo-router";
-import { Activity, AudioLines, Bot, Eraser, Plug, RefreshCw, Smartphone, type LucideIcon } from "lucide-react-native";
+import { Activity, BookOpen, Plug, RefreshCw, Smartphone, type LucideIcon } from "lucide-react-native";
 import type { Portfolio } from "../../../../src/shared/types.ts";
 import { relative } from "../../../../src/ui/format.ts";
 import { CONNECTION } from "../../../../src/ui/status.ts";
@@ -13,15 +13,11 @@ import { useApi, useConnection } from "../../lib/connection";
 import { Banner, Button, Caption, Divider, Panel, Row, Screen, Stack, tick } from "../../ui/primitives";
 import { colors, space } from "../../ui/theme";
 import { problemTitle } from "./ConnectionBanner";
-import { useCleanupCount } from "../cleanup/useCleanupCount";
-import { CountPill } from "../../ui/status";
 
 type Destination = { title: string; subtitle: string; href: Href; icon: LucideIcon };
 const DESTINATIONS: readonly Destination[] = [
-  { title: "Talk to DAVE", subtitle: "Ask about your work and act on it by voice", href: "/voice", icon: AudioLines },
-  { title: "Clean up", subtitle: "Clear or close stale promises and drafted decisions in bulk", href: "/cleanup", icon: Eraser },
-  { title: "Agent desk history", subtitle: "Retired: past agent runs, read-only", href: "/agents", icon: Bot },
   { title: "Connections", subtitle: "Providers, keys and integrations", href: "/connections", icon: Plug },
+  { title: "Meeting reading instructions", subtitle: "How DAVE reads your meetings", href: "/meetings/instructions", icon: BookOpen },
   { title: "Diagnostics", subtitle: "Scan issues and source health", href: "/issues", icon: Activity },
   { title: "Phone connection", subtitle: "This phone's pairing with your Mac", href: "/settings", icon: Smartphone },
 ];
@@ -29,7 +25,6 @@ const DESTINATIONS: readonly Destination[] = [
 export function MoreScreen() {
   const { state, problem } = useConnection();
   const api = useApi();
-  const cleanupCount = useCleanupCount();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updated, setUpdated] = useState<string | null>(null);
@@ -58,9 +53,7 @@ export function MoreScreen() {
     <Panel title={name} spec={spec} note={problem ? problemTitle(problem.kind) : "Paired Mac"} padded={false}>
       {DESTINATIONS.map((d, i) => <Stack key={d.title} gap={0}>
         {i > 0 && <Divider />}
-        <Row title={d.title} subtitle={d.subtitle} onPress={() => router.push(d.href)}
-          accessibilityLabel={d.href === "/cleanup" && cleanupCount ? `${d.title}, ${cleanupCount === 1 ? "1 item" : `${cleanupCount} items`} to clean up` : d.title}
-          right={<>{d.href === "/cleanup" && cleanupCount ? <CountPill value={cleanupCount} /> : null}<d.icon size={18} color={colors.muted} /></>} />
+        <Row title={d.title} subtitle={d.subtitle} onPress={() => router.push(d.href)} right={<d.icon size={18} color={colors.muted} />} />
       </Stack>)}
     </Panel>
     <Panel title="Rescan projects" note="Reads every project folder on your Mac again. Can take a minute or two.">

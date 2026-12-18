@@ -10,6 +10,7 @@ import type { InboxKind } from "../shared/types.ts";
 import type { NextStepKind } from "../model/delivery-next-step.ts";
 import type { ItemKind, ItemStatus, MeetingStatus, PromiseStateName } from "../meetings/types.ts";
 import type { PromiseGroup } from "./meetings-model.ts";
+import type { BriefStatus, CoverageState, DecisionKind, EvidenceResult, TermState, Verification } from "../channels/types.ts";
 import type { Basis, DeliveryStep, EvidenceState, Freshness as IntelFreshness, Lane, MoveKind, ObjectiveCategory, ProposalKind, ReadinessLevel, SourceHealth, TaskState } from "../intel/types.ts";
 
 /**
@@ -251,4 +252,65 @@ export const LANE: Readonly<Record<Lane, StatusSpec>> = {
   finish_line: { tone: "blue", icon: Target, label: "Finish line" },
   extra: { tone: "gray", icon: Sparkles, label: "Extra" },
   phase2: { tone: "gray", icon: Archive, label: "Phase 2" },
+};
+
+// ---------- Channels ----------
+/** Whether DAVE could check a portfolio row. Quiet is a separate, calm state: "could not check" is never drawn as quiet. */
+export type CardCheck = "checked" | "partial" | "unchecked" | "no_sources";
+export const CARD_CHECK: Readonly<Record<CardCheck, StatusSpec>> = {
+  checked: { tone: "green", icon: CircleCheck, label: "Checked" },
+  partial: { tone: "amber", icon: TriangleAlert, label: "Partly checked" },
+  unchecked: { tone: "red", icon: CloudOff, label: "Could not check" },
+  no_sources: { tone: "gray", icon: CircleDashed, label: "No sources yet" },
+};
+/** Selecting a source and reading it are distinct. */
+export const COVERAGE_STATE: Readonly<Record<CoverageState, StatusSpec>> = {
+  selected: { tone: "gray", icon: CircleDashed, label: "Selected" },
+  reviewing: { tone: "blue", icon: LoaderCircle, label: "Reviewing", spin: true },
+  readable: { tone: "green", icon: CircleCheck, label: "Read" },
+  partial: { tone: "amber", icon: TriangleAlert, label: "Partly read" },
+  unavailable: { tone: "red", icon: CircleX, label: "Could not read" },
+  missing: { tone: "amber", icon: CircleHelp, label: "Missing" },
+};
+/** Derived from evidence. Only "verified" is green; a current failure is red. */
+export const VERIFICATION: Readonly<Record<Verification, StatusSpec>> = {
+  verified: { tone: "green", icon: CircleCheck, label: "Verified" },
+  failing: { tone: "red", icon: CircleX, label: "Failing" },
+  partial: { tone: "amber", icon: CircleDot, label: "Partly shown" },
+  unverified: { tone: "gray", icon: CircleDashed, label: "Not shown yet" },
+};
+export const EVIDENCE_RESULT: Readonly<Record<EvidenceResult, StatusSpec>> = {
+  pass: { tone: "green", icon: CircleCheck, label: "Pass" },
+  fail: { tone: "red", icon: CircleX, label: "Fail" },
+  partial: { tone: "amber", icon: CircleDot, label: "Partial" },
+  missing: { tone: "gray", icon: CircleHelp, label: "Missing" },
+  info: { tone: "gray", icon: Eye, label: "For information" },
+};
+/** Client decisions are a separate count from verification. */
+export const DECISION_KIND: Readonly<Record<DecisionKind, StatusSpec>> = {
+  accepted: { tone: "green", icon: UserCheck, label: "Accepted" },
+  accepted_with_exception: { tone: "amber", icon: UserCheck, label: "Accepted with an exception" },
+  rejected: { tone: "red", icon: CircleX, label: "Rejected" },
+  deferred: { tone: "gray", icon: Clock, label: "Deferred" },
+  waived: { tone: "gray", icon: CircleSlash, label: "Waived" },
+  scope_change_approved: { tone: "blue", icon: Stamp, label: "Scope change approved" },
+};
+/** A draft is DAVE's (violet); nothing here sends or starts work. */
+export const BRIEF_STATUS: Readonly<Record<BriefStatus, StatusSpec>> = {
+  draft: { tone: "violet", icon: Sparkles, label: "Draft" },
+  kept: { tone: "green", icon: CircleCheck, label: "Kept" },
+  delegated: { tone: "blue", icon: Send, label: "Delegated" },
+  future_phase: { tone: "gray", icon: Archive, label: "Future phase" },
+  declined: { tone: "gray", icon: Ban, label: "Declined" },
+  superseded: { tone: "gray", icon: Clock, label: "Older version" },
+};
+/** A missing payment record is "unknown", never overdue. */
+export const TERM_STATE: Readonly<Record<TermState, StatusSpec>> = {
+  expected: { tone: "gray", icon: Clock, label: "Expected" },
+  eligible: { tone: "amber", icon: Flag, label: "Can be invoiced" },
+  invoiced: { tone: "blue", icon: Send, label: "Invoiced" },
+  due: { tone: "amber", icon: CalendarClock, label: "Due" },
+  overdue: { tone: "red", icon: ClockAlert, label: "Overdue" },
+  paid: { tone: "green", icon: CircleCheck, label: "Paid" },
+  unknown: { tone: "gray", icon: CircleHelp, label: "Unknown" },
 };

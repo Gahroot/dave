@@ -5,7 +5,7 @@ import { ASK_MODES, type AskCollection, type AskCoverage, type AskFacets, type A
 import { askApi, type AskUploaded, type ExportedFile, type ExportFormat } from "../../ask-api.ts";
 import { EXPORT_LABEL, exportIntent, filterKey, formatCoverage, formatScopeSummary, groupSources, isEmptyFilter, isFathomUrl, libraryProgress, meetingDay, normalizeFilter, searchingLine, titleFrom } from "../../ask-model.ts";
 import { relative } from "../../format.ts";
-import { routeLink } from "../../navigation.ts";
+import { libraryLink } from "../../navigation.ts";
 import { AskMarkdown, SourceCard, useSmoothText } from "./AskMarkdown.tsx";
 import { PeoplePicker } from "./PeoplePicker.tsx";
 import { MeetingPicker } from "./MeetingPicker.tsx";
@@ -122,7 +122,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
         const created = await askApi.createThread({ title: titleFrom(question), filter: normalizeFilter(sendFilter) });
         tid = created.id; streamingThread.current = tid;
         setThread(created);
-        window.location.hash = routeLink("ask", { thread: tid });
+        window.location.hash = libraryLink("ask", { thread: tid });
       }
       streamingThread.current = tid;
       let finished = false;
@@ -161,7 +161,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
       setFindings(fs => [f, ...fs]); setSavedFindings(s => new Set([...s, assistant.id])); setNewFinding(f.id);
     } });
   };
-  const newChat = () => { abort.current?.abort(); setThread(null); setMessages([]); setDraft(null); setFilter({}); window.location.hash = routeLink("ask"); window.setTimeout(() => composerRef.current?.focus(), 0); };
+  const newChat = () => { abort.current?.abort(); setThread(null); setMessages([]); setDraft(null); setFilter({}); window.location.hash = libraryLink("ask"); window.setTimeout(() => composerRef.current?.focus(), 0); };
   const saveCollection = () => setNameDialog({ title: "Save as collection", label: "Name", value: "", submit: async name => {
     const c = await askApi.createCollection({ name, filter: normalizeFilter(filter) }); setCollections(cs => [c, ...cs]); askApi.facets().then(setFacets).catch(() => {});
   } });
@@ -185,7 +185,7 @@ export function AskView({ threadId }: { threadId: string | null }) {
     <section className="ask-main" data-empty={empty || undefined} aria-label="Conversation">
       {empty ? <EmptyHero /> : <Conversation messages={messages} draft={draft} fresh={fresh} savedFindings={savedFindings} files={files} onRetry={retry} onSaveFinding={saveFinding} onExport={exportMessage} />}
       <div className="ask-dock">
-        {notice && <div className="ask-notice" role="status"><AlertTriangle size={14} aria-hidden="true" /> {notice} <a href="#connections">Open Connections</a></div>}
+        {notice && <div className="ask-notice" role="status"><AlertTriangle size={14} aria-hidden="true" /> {notice} <a href="#settings">Open Settings</a></div>}
         {error && <div className="ask-notice ask-notice-error" role="alert"><AlertTriangle size={14} aria-hidden="true" /> {error}<ActionIcon size="sm" variant="subtle" color="gray" aria-label="Dismiss" onClick={() => setError(null)}><X size={12} aria-hidden="true" /></ActionIcon></div>}
         <Composer inputRef={composerRef} streaming={draft !== null} filter={filter} facets={facets} names={names}
           onNamed={(key, name) => setNames(n => new Map(n).set(key, name))}
@@ -575,7 +575,7 @@ function AskRail(p: RailProps) {
       <div className="ask-rail-section">
         {!sorted.length && <Text size="xs" c="dimmed" px={8}>Your chats appear here.</Text>}
         {sorted.map(t => <div key={t.id} className="ask-rail-row" data-active={t.id === p.activeId || undefined}>
-          <a href={routeLink("ask", { thread: t.id })} className="ask-rail-link" aria-current={t.id === p.activeId ? "page" : undefined}>
+          <a href={libraryLink("ask", { thread: t.id })} className="ask-rail-link" aria-current={t.id === p.activeId ? "page" : undefined}>
             <span className="ask-rail-title">{t.pinned && <Pin size={11} aria-label="Pinned" />} {t.title || "Untitled chat"}</span>
           </a>
           <Menu position="bottom-end" withinPortal><Menu.Target><ActionIcon className="ask-rail-more" variant="subtle" color="gray" size="sm" aria-label={`Options for ${t.title}`}><MoreHorizontal size={14} aria-hidden="true" /></ActionIcon></Menu.Target>

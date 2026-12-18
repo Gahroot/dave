@@ -1,9 +1,9 @@
 import { Tabs } from "expo-router";
-import { Folder, Handshake, Inbox, Menu, Target } from "lucide-react-native";
+import { AudioLines, LayoutList, Library, Menu } from "lucide-react-native";
 import { ConnectionBanner } from "../../features/pairing/ConnectionBanner";
 import { colors } from "../../ui/theme";
 
-/** Primary navigation mirrors the web rail: Focus, Inbox, Projects, Meetings; the rest lives under More. */
+/** Primary navigation: the channel portfolio (home), Talk to DAVE, the Library, and More (settings). */
 export default function TabsLayout() {
   return <>
     <ConnectionBanner />
@@ -14,10 +14,9 @@ export default function TabsLayout() {
       headerShadowVisible: false,
       sceneStyle: { backgroundColor: colors.canvas },
     }}>
-      <Tabs.Screen name="index" options={{ title: "Focus", tabBarIcon: ({ color, size }) => <Target color={color} size={size} /> }} />
-      <Tabs.Screen name="queue" options={{ title: "Inbox", tabBarIcon: ({ color, size }) => <Inbox color={color} size={size} /> }} />
-      <Tabs.Screen name="projects" options={{ title: "Projects", tabBarIcon: ({ color, size }) => <Folder color={color} size={size} /> }} />
-      <Tabs.Screen name="meetings" options={{ title: "Meetings", tabBarIcon: ({ color, size }) => <Handshake color={color} size={size} /> }} />
+      <Tabs.Screen name="index" options={{ title: "Portfolio", tabBarIcon: ({ color, size }) => <LayoutList color={color} size={size} /> }} />
+      <Tabs.Screen name="voice" options={{ title: "Talk", headerTitle: "Talk to DAVE", tabBarIcon: ({ color, size }) => <AudioLines color={color} size={size} /> }} />
+      <Tabs.Screen name="meetings" options={{ title: "Library", tabBarIcon: ({ color, size }) => <Library color={color} size={size} /> }} />
       <Tabs.Screen name="more" options={{ title: "More", tabBarIcon: ({ color, size }) => <Menu color={color} size={size} /> }} />
     </Tabs>
   </>;

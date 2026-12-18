@@ -1,17 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
-import type { FocusState } from "../../intel/types.ts";
-import { intelApi } from "../intel-api.ts";
-import { triageApi } from "../triage-api.ts";
+import { usePortfolioOptional } from "../channels-store.tsx";
 import type { DaveLevels } from "../mascot/types.ts";
 import { DATA_CHANGED_EVENT, LIMITS, type DataChangedDetail, type DocumentMeta, type EndReason, type StartSessionResponse, type ApprovalVia, type ToolCallResponse, type VoiceMode, type VoiceSettings, type VoiceStatus, type VoiceTheme } from "../../voice/types.ts";
 import { voiceApi, VoiceRequestError } from "./api.ts";
 import { INITIAL_VOICE_STATE, isActive, phaseAnnouncement, voiceReducer, type VoiceState } from "./machine.ts";
-import { appendCard, appendLine, approvalAnnouncement, approvalNote, askAboutText, cardsFromToolResponse, confirmNote, openConfirmIds, UNDO_NOTE, undoState, USER_WORDS_WAIT_MS, contextNote, documentTextNote, downscalePlan, focusChips, focusUpdateNote, imageSendable, isTypingTarget, matchShortcut, pageContext, sharedNote, transcriptOf, updateCard, type FocusChips, type TimelineEntry, type VoiceCard } from "./model.ts";
+import { appendCard, appendLine, approvalAnnouncement, approvalNote, askAboutText, cardsFromToolResponse, confirmNote, openConfirmIds, UNDO_NOTE, undoState, USER_WORDS_WAIT_MS, contextNote, documentTextNote, downscalePlan, imageSendable, isTypingTarget, matchShortcut, pageContext, sharedNote, transcriptOf, updateCard, type TimelineEntry, type VoiceCard } from "./model.ts";
 import { createRealtimeSession, type RealtimeSession } from "./realtime-session.ts";
 import { playChime } from "./sounds.ts";
 import { browserTransportDeps, connectTransport, TransportError, type Transport } from "./transport.ts";
 
-const FOCUS_POLL_MS = 90_000;
 const IDLE_END_MS = 5 * 60_000;
 /** Server-side text extraction is capped at 30 s per file; follow it a little longer than that. */
 const DOC_POLL_MS = 1_000;
@@ -30,7 +27,7 @@ export type VoiceContextValue = {
   muted: boolean;
   holding: boolean;
   error: VoiceError | null;
-  chips: FocusChips;
+  /** The channel the owner has open, by name. */
   lookingAt: string | null;
   levels: DaveLevels;
   open: boolean;
@@ -44,7 +41,6 @@ export type VoiceContextValue = {
   sendText: (text: string, options?: { fromUser?: boolean }) => void;
   approval: { on: boolean; via: ApprovalVia | null };
   setApproval: (on: boolean) => void;
-  undoCleanUp: (cardId: string) => void;
   shareFiles: (files: readonly File[]) => void;
   answerConfirm: (cardId: string, accept: boolean) => void;
   copyCard: (cardId: string) => void;
@@ -111,7 +107,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false);
   const [holding, setHolding] = useState(false);
   const [error, setError] = useState<VoiceError | null>(null);
-  const [focus, setFocus] = useState<FocusState | null>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<VoiceMode>("hands_free");
   const [levels, setLevels] = useState<DaveLevels>(ZERO_LEVELS);
@@ -123,7 +118,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const unmounted = useRef(new AbortController());
   const entriesRef = useRef<TimelineEntry[]>([]);
   const waiting = useRef<WaitingShare[]>([]);
-  const focusRef = useRef<FocusState | null>(null);
   const lastSpeech = useRef(Date.now());
   const seq = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
@@ -360,34 +354,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (phase !== "live") return;
     const onHash = () => {
       const ctx = pageContext(window.location.hash);
-      const name = ctx.projectId ? focusRef.current?.projects.find(p => p.projectId === ctx.projectId)?.projectName ?? null : null;
-      live.current?.session.notify(contextNote(ctx, name));
+      live.current?.session.notify(contextNote(ctx, null));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [phase]);
-
-  // Live updates from the focus queue.
-  useEffect(() => {
-    if (phase !== "live") return;
-    const ac = new AbortController();
-    const poll = () => {
-      void intelApi.focus(ac.signal).then(next => {
-        const note = focusUpdateNote(focusRef.current, next);
-        focusRef.current = next;
-        setFocus(next);
-        if (note) live.current?.session.notify(note);
-      }, () => undefined);
-    };
-    poll();
-    const timer = window.setInterval(poll, FOCUS_POLL_MS);
-    // A clean-up or a decision changes the counts now; don't wait for the next poll.
-    const onChanged = (event: Event) => {
-      const detail = (event as CustomEvent<DataChangedDetail | undefined>).detail;
-      if (detail?.scopes.some(s => s === "intel" || s === "meetings")) poll();
-    };
-    window.addEventListener(DATA_CHANGED_EVENT, onChanged);
-    return () => { ac.abort(); window.clearInterval(timer); window.removeEventListener(DATA_CHANGED_EVENT, onChanged); };
   }, [phase]);
 
   // Idle auto-end in hands-free mode.
@@ -513,18 +483,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // Approve all, by a human click. On success: tell the model and accept every open confirm card, oldest first.
   const setApproval = useCallback((on: boolean) => { const current = live.current; if (current) applyApproval(current, on); }, [applyApproval]);
 
-  const undoCleanUp = useCallback((cardId: string) => {
-    const card = findCard(cardId);
-    if (card?.kind !== "action" || !card.undo || card.undo.state === "busy" || card.undo.state === "done") return;
-    const patch = (state: "busy" | "done" | "failed") => mutate(e => updateCard(e, cardId, c => c.kind === "action" && c.undo ? { ...c, undo: { ...c.undo, state } } : c));
-    patch("busy");
-    void triageApi.undo(card.undo.batchId).then(() => {
-      patch("done");
-      window.dispatchEvent(new CustomEvent<DataChangedDetail>(DATA_CHANGED_EVENT, { detail: { scopes: ["meetings", "intel", "portfolio"] } }));
-      live.current?.session.notify(UNDO_NOTE);
-    }, () => patch("failed"));
-  }, [mutate]);
-
   const copyCard = useCallback((cardId: string) => {
     const card = findCard(cardId);
     if (card?.kind !== "copy") return;
@@ -555,14 +513,15 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (!live.current && status) setMode(status.settings.mode); }, [status]);
 
-  const lookingAtId = pageContext(hash).projectId;
-  const lookingAt = lookingAtId ? focus?.projects.find(p => p.projectId === lookingAtId)?.projectName ?? null : null;
+  const portfolio = usePortfolioOptional();
+  const lookingAtId = /^#channel\/(ch-[0-9a-f]{24})/.exec(hash)?.[1] ?? null;
+  const lookingAt = lookingAtId ? portfolio?.home?.cards.find(c => c.channel.id === lookingAtId)?.channel.name ?? null : null;
 
   const value = useMemo<VoiceContextValue>(() => ({
-    state, entries, caption, status, settings: status?.settings ?? null, theme: status?.settings.theme ?? "dark", mode, muted, holding, error, chips: focusChips(focus), lookingAt, levels, open,
+    state, entries, caption, status, settings: status?.settings ?? null, theme: status?.settings.theme ?? "dark", mode, muted, holding, error, lookingAt, levels, open,
     openPanel, closePanel, start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings,
-    approval, setApproval, undoCleanUp,
-  }), [state, entries, caption, status, mode, muted, holding, error, focus, lookingAt, levels, open, openPanel, closePanel, start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings, approval, setApproval, undoCleanUp]);
+    approval, setApproval,
+  }), [state, entries, caption, status, mode, muted, holding, error, lookingAt, levels, open, openPanel, closePanel, start, end, toggleMute, pushToTalk, sendText, shareFiles, answerConfirm, copyCard, askAbout, saveSettings, approval, setApproval]);
 
   const announcement = phaseAnnouncement(state.phase === "live" ? { phase: "live", flags: { userSpeaking: false, modelSpeaking: false, responseActive: false, tools: 0 } } : state);
   return <VoiceContext.Provider value={value}>

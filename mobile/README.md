@@ -1,6 +1,6 @@
 # DAVE for iPhone and Android
 
-A native Expo app with the same features as the DAVE web workbench. It talks to
+A native Expo app for DAVE's channel portfolio (see `../docs/channels.md`). It talks to
 the DAVE server on your Mac (the desktop app or `npm start`) over the opt-in,
 end-to-end encrypted LAN gateway described in `../docs/mobile-pairing.md`.
 
@@ -45,20 +45,18 @@ the Mac as one sealed binary upload (25 MB max).
 ```
 src/app/            expo-router routes (screens only; thin)
   _layout.tsx       providers + stack; everything but /pair needs a pairing
-  (tabs)/           Focus · Inbox · Projects · Meetings · More
-  focus/[project]   project focus (finish line, moves, tasks, plan)
-  project/[id]      project workspace (Work / Reference)
-  delivery/         delivery setup, coordination and review for a project
-  agents/           Agent desk: runs, run workspace, new assignment, settings
-  meetings/         meeting detail, reading instructions
-  voice, cleanup    Talk to DAVE; Clean up (bulk clear / mark done with Undo)
+  (tabs)/           Portfolio (index) · Talk (voice) · Library (meetings) · More
+  channel/[id]      one channel: overview, acceptance, briefs, Tell DAVE, Ask
+  meetings/         meeting detail (read-only), reading instructions
   connections, issues, settings, pair
   (one flat root stack: every screen is registered in _layout.tsx inside
   Stack.Protected, so each gets the native back button)
 src/features/<area>/  screen bodies and feature components, one folder per area
+  channels/         typed client (api.ts) and pure view-model (model.ts) for
+                    the channel contract in ../src/channels/types.ts
 src/lib/            pairing storage, sealed transport (JSON + binary upload), API client,
                     useResource, data-events (reload screens when voice changes data)
-src/ui/             theme tokens, primitives, status components, EvidenceList
+src/ui/             theme tokens, primitives, status components
 ../src/             shared with the server and web UI (pure TypeScript only)
 ```
 
@@ -72,12 +70,10 @@ src/ui/             theme tokens, primitives, status components, EvidenceList
   busy, show the server's error text (`describeError(e)`), keep drafts on
   failure, and on `409` reload the latest state before letting the user retry.
 - **Reuse the web's pure logic** by relative import with the `.ts` extension,
-  e.g. `../../../../src/ui/focus-model.ts`, `src/ui/inbox-model.ts`,
-  `src/ui/meetings-model.ts`, `src/ui/delivery-review-model.ts`,
-  `src/ui/coordination-handoff.ts`, `src/ui/delivery-handoff.ts`,
-  `src/ui/top-action.ts`, `src/ui/format.ts`, `src/ui/status.ts`, and types
-  from `src/shared/types.ts`, `src/intel/types.ts`, `src/agents/types.ts`,
-  `src/meetings/types.ts`, `src/model/*.ts`. Never import `.tsx` components,
+  e.g. `../../../../src/channels/types.ts` (the channel contract),
+  `src/ui/navigation.ts`, `src/ui/meetings-model.ts`, `src/ui/format.ts`,
+  `src/ui/status.ts`, and types from `src/meetings/types.ts`,
+  `src/voice/types.ts`, `src/shared/types.ts`. Never import `.tsx` components,
   Mantine, or the browser fetch helpers (`delivery-api.ts`, `intel-api.ts`);
   `import type` from them is fine. Anything that pulls in a `node:` module at
   runtime fails the bundle on purpose.

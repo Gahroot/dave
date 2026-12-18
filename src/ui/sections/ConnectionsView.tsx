@@ -53,7 +53,7 @@ export function ConnectionsView() {
   const [error, setError] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const lock = useRef(false);
-  const returnTo = parseRoute(location.hash).returnTo;
+  const returnTo: string | null = null;
   const load = async (signal?: AbortSignal) => { try { const value = await deliveryApi<Status>("/api/providers", undefined, signal); if (!signal?.aborted) { setStatus(value); setError(""); } } catch (e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : "Status unavailable. Retry."); } };
   useEffect(() => { const ac = new AbortController(); void load(ac.signal); return () => ac.abort(); }, []);
   useEffect(() => {
@@ -89,7 +89,7 @@ export function ConnectionsView() {
       <Text role="status" fw={600}>Status: {status?.openai.state ?? "loading"}{status?.operation ? `, Sign-in ${status.operation.status}` : ""}</Text>
       <Text size="sm" c="dimmed">Available models: {OPENAI_MODELS.map(id => MODEL_LABEL[id]).join(", ")}. Listing does not establish account entitlement.</Text>
       <Group grow align="flex-start"><ModelSelect feature="ask" label="Ask meetings" /><ModelSelect feature="meetings" label="Meeting analysis and follow-ups" /></Group>
-      <Text size="xs" c="dimmed">Delivery planning picks its model per project.</Text>
+      
       {status && status.openai.state !== "connected" && !pending && <><NativeSelect label="Credential storage for connect or restore" value={storage} onChange={e => setStorage(e.currentTarget.value)} disabled={busy || pending} data={[{ value: "keychain", label: "macOS Keychain: Dave-owned persistent connection" }, { value: "session", label: "Session only: lost when Dave stops" }]} />
       <Text size="xs" c="dimmed">Keychain never silently falls back to session storage. Restore explicitly reads the selected store. Disconnect removes Dave's selected stored connection.</Text></>}
       {(status?.openai.error || status?.operation?.error) && <Alert color="red" title="OpenAI connection needs attention">{status.operation?.message ?? status.operation?.error ?? status.openai.error} Retry sign-in for expired credentials; free the callback port without stopping another app, or explicitly choose session storage if Keychain is unavailable.</Alert>}
@@ -105,7 +105,6 @@ export function ConnectionsView() {
     </section>
     <section id="service-other" tabIndex={-1}><Card withBorder radius="md" padding="md" className="connection-card" data-tone="gray"><Stack gap="sm"><Title order={3} className="connection-title"><StatusTile spec={{ tone: "gray", icon: Ban, label: "" }} size={18} />Anthropic / Claude subscription</Title><Text fw={600}>Status: {status?.claude.state ?? "loading"}</Text><Text size="sm" c="dimmed">Requested models: claude-fable-5-1, claude-opus-5.</Text><Text size="sm">{status?.claude.error ?? "Claude remains unavailable until verified official-runtime isolation is supported."}</Text><Text size="xs" c="dimmed">No Claude login or inference is started here. No Anthropic API-key fallback. Credentials and subscription billing remain owned by the official Claude application.</Text></Stack></Card>
     </section>
-    {!returnTo && <Button component="a" href="#projects" variant="subtle" color="dark" rightSection={<ArrowRight size={16} aria-hidden="true" />} className="inline-link-button">Choose project goal and planning model</Button>}
     <Modal opened={confirmDisconnect} onClose={() => setConfirmDisconnect(false)} title="Disconnect OpenAI?" centered>
       <Stack><Text>This removes DAVE's selected stored connection. Planning will need a new connection; saved plans and evidence remain. It does not cancel your provider subscription.</Text><Group><Button variant="default" onClick={() => setConfirmDisconnect(false)}>Keep connection</Button><Button color="red" disabled={busy} onClick={() => { setConfirmDisconnect(false); void action("disconnect"); }}>Confirm disconnect</Button></Group></Stack>
     </Modal>

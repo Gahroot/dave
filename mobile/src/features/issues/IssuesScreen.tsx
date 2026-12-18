@@ -1,8 +1,7 @@
 /** Port of src/ui/sections/Issues.tsx (Diagnostics): coverage strip and source read failures. */
 import { useState } from "react";
 import { View } from "react-native";
-import { router } from "expo-router";
-import { ArrowRight, CircleAlert, CircleCheck, Clock, RefreshCw } from "lucide-react-native";
+import { CircleAlert, CircleCheck, Clock, RefreshCw } from "lucide-react-native";
 import { relative } from "../../../../src/ui/format.ts";
 import { FRESHNESS, type StatusSpec } from "../../../../src/ui/status.ts";
 import { describeError } from "../../lib/api";
@@ -10,9 +9,10 @@ import { useApi } from "../../lib/connection";
 import { usePortfolio } from "../../lib/portfolio";
 import { Banner, Button, Disclosure, EmptyState, ErrorState, Inline, LoadingState, Muted, Panel, Row, Screen, Small } from "../../ui/primitives";
 import { StatusMark } from "../../ui/status";
-import { issueSources } from "../projects/model";
 
 const SOURCE_ERROR: StatusSpec = { tone: "red", icon: CircleAlert, label: "Read failed" };
+/** Source adapters with read failures, in first-seen order. */
+const issueSources = (issues: readonly { adapter: string }[]): string[] => [...new Set(issues.map((i) => i.adapter))];
 const WAITING: StatusSpec = { tone: "amber", icon: Clock, label: "Waiting outside the scan" };
 
 export function IssuesScreen() {
@@ -51,6 +51,5 @@ export function IssuesScreen() {
       </Row>)}
     </Panel>; })}
     {!issues.length && coverage && !coverage.unavailable && <StatusMark spec={{ tone: "green", icon: CircleCheck, label: "" }}>Every loaded source read cleanly.</StatusMark>}
-    <Button title="Review waiting projects" icon={ArrowRight} onPress={() => router.push("/projects?waiting=1")} />
   </Screen>;
 }
