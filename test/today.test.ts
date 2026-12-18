@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { buildToday, classifyTask, TODAY_LIMIT } from "../src/attention/today.ts";
-import { generateInbox } from "../src/model/inbox.ts";
 import { freshRepo, NOW, project, task } from "./helpers.ts";
 
 describe("Today", () => {
@@ -22,16 +21,5 @@ describe("Today", () => {
     expect(classifyTask(task({ title: "please review", status: "pending" }))?.kind).toBe("agent-question");
     expect(classifyTask(task({ status: "blocked", summary: "Database connection refused" }))?.kind).toBe("inspection");
     expect(classifyTask(task({ title: "approve design tokens" }))).toBeNull();
-  });
-  it("derives three recommendations from the same persisted queue and respects dismissal", () => {
-    const { repo } = freshRepo();
-    const id = repo.ensureProject("/p/alpha", "alpha", NOW.toISOString());
-    const p = project({ id, tasks: [1,2,3,4].map((n) => task({ id: String(n), title: "needs your approval" })) });
-    generateInbox([{ project: p, sessions: [] }], repo, NOW);
-    expect(repo.inbox(NOW)).toHaveLength(4);
-    expect(buildToday(repo.inbox(NOW), NOW)).toHaveLength(TODAY_LIMIT);
-    for (const item of repo.inbox(NOW)) repo.attentionAction(item.id, "dismiss", NOW);
-    generateInbox([{ project: p, sessions: [] }], repo, NOW);
-    expect(buildToday(repo.inbox(NOW), NOW)).toEqual([]);
   });
 });

@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { AskStreamEvent } from "../src/ask/types.ts";
 import { createNdjsonParser, formatScopeSummary, groupSources, isFathomUrl, parseInline, splitMarkdownBlocks, tokenizeCitations } from "../src/ui/ask-model.ts";
-import { parseRoute, routeLink, safeReturn } from "../src/ui/navigation.ts";
+import { legacyRedirect, libraryLink, parseRoute, safeReturn } from "../src/ui/navigation.ts";
 
 const id = `at-${"a1".repeat(12)}`;
 
 describe("ask navigation", () => {
   it("opens ask with a validated thread", () => {
-    expect(parseRoute("#ask")).toMatchObject({ destination: "ask", thread: null, invalidSelection: false });
-    expect(parseRoute(routeLink("ask", { thread: id }))).toMatchObject({ destination: "ask", thread: id });
-    expect(parseRoute("#ask?thread=at-XYZ")).toMatchObject({ thread: null, invalidSelection: true });
-    expect(parseRoute(`#meetings?thread=${id}`).thread).toBeNull();
-    expect(safeReturn(`#ask?thread=${id}&q=secret`)).toBe(`#ask?thread=${id}`);
-    expect(safeReturn("#ask?thread=bad")).toBeNull();
+    expect(parseRoute("#library?section=ask")).toMatchObject({ destination: "library", section: "ask", thread: null, invalidSelection: false });
+    expect(parseRoute(libraryLink("ask", { thread: id }))).toMatchObject({ destination: "library", section: "ask", thread: id });
+    expect(parseRoute("#library?section=ask&thread=at-XYZ")).toMatchObject({ thread: null, invalidSelection: true });
+    expect(parseRoute(`#library?section=meetings&thread=${id}`).thread).toBeNull();
+    expect(legacyRedirect(`#ask?thread=${id}`)).toBe(`#library?section=ask&thread=${id}`);
+    expect(safeReturn(`#library?section=ask&thread=${id}&secret=1`)).toBe(`#library?section=ask&thread=${id}`);
+    expect(safeReturn("#library?section=ask&thread=bad")).toBeNull();
   });
 });
 

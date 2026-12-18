@@ -29,22 +29,12 @@ describe("review routes", () => {
     for (const d of ["6", "91", "abc", "7.5", "-7"]) expect((await app.inject({ url: `/api/intel/recommendations/review?days=${d}` })).statusCode).toBe(400);
   });
 
-  it("applies a live suggestion through direction and refuses a stale one with 409", async () => {
+  it("suggestion apply is retired: reading the review changes nothing", async () => {
     const { app, h } = await fixture();
     const report = (await app.inject({ url: "/api/intel/recommendations/review?days=30" })).json();
     expect(report.totals.overridden).toBe(3);
-    expect(report.suggestions).toHaveLength(1);
-    const id = report.suggestions[0].id as string;
-    expect((await app.inject({ method: "POST", url: "/api/intel/recommendations/suggestions/apply", payload: { id, extra: 1 } })).statusCode).toBe(400);
-    const ok = await app.inject({ method: "POST", url: "/api/intel/recommendations/suggestions/apply", payload: { id } });
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json().applied).toBe(true);
-    expect(h.intel.direction("p2").priority).toBe(2);
-    // The same three overrides were used up by this change; DAVE must not offer priority 1 on the same history.
-    expect(ok.json().report.suggestions).toEqual([]);
-    const stale = await app.inject({ method: "POST", url: "/api/intel/recommendations/suggestions/apply", payload: { id } });
-    expect(stale.statusCode).toBe(409);
-    expect(stale.json().error).toBe("That suggestion no longer applies");
-    expect(h.intel.direction("p2").priority).toBe(2);
+    const id = (report.suggestions[0]?.id ?? "x") as string;
+    expect((await app.inject({ method: "POST", url: "/api/intel/recommendations/suggestions/apply", payload: { id } })).statusCode).toBe(404);
+    expect(h.intel.direction("p2").priority).toBeNull();
   });
 });

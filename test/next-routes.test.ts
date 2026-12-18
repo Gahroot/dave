@@ -25,33 +25,13 @@ async function fixture() {
 }
 
 describe("next routes", () => {
-  it("guards origin and CSRF", async () => {
+  it("guards origin; prepared next actions and acting on them are retired", async () => {
     const f = await fixture();
-    expect((await f.app.inject({ url: "/api/intel/next" })).statusCode).toBe(403);
+    expect((await f.app.inject({ url: "/api/intel/briefing" })).statusCode).toBe(403);
     expect((await f.app.inject({ url: "/api/intel/briefing", headers: { host: "localhost:4317", origin: "http://evil.test" } })).statusCode).toBe(403);
-    const id = (await f.get("/api/intel/next")).json().action.id as string;
-    expect((await f.app.inject({ method: "POST", url: `/api/intel/next/${id}/act`, headers: f.headers, payload: { op: "copy" } })).statusCode).toBe(403);
-  });
-
-  it("serves next and acts; refuses hand_to_ezcoder, stale ids and bad bodies", async () => {
-    const f = await fixture();
-    const state = (await f.get("/api/intel/next")).json();
-    expect(state.queue.length).toBeGreaterThan(0);
-    expect(state.action).toEqual(state.queue[0]);
-    const build = state.queue.find((a: { kind: string }) => a.kind === "build");
-    const refused = await f.post(`/api/intel/next/${build.id}/act`, { op: "hand_to_ezcoder" });
-    expect(refused.statusCode).toBe(409);
-    expect(refused.json().error).toBe("Pew starts EZ Coder after you say yes; DAVE never starts work");
-    expect((await f.post("/api/intel/next/0123456789abcdef/act", { op: "copy" })).statusCode).toBe(409);
-    expect((await f.post("/api/intel/next/NOTHEX/act", { op: "copy" })).statusCode).toBe(400);
-    expect((await f.post(`/api/intel/next/${build.id}/act`, { op: "bogus" })).statusCode).toBe(400);
-    expect((await f.post(`/api/intel/next/${build.id}/act`, { op: "copy", extra: 1 })).statusCode).toBe(400);
-    expect((await f.post(`/api/intel/next/${build.id}/act`, { op: "skip", note: "x".repeat(501) })).statusCode).toBe(400);
-    expect((await f.post(`/api/intel/next/${build.id}/act`, { op: "defer", date: "2026-02-31" })).statusCode).toBe(400);
-    expect((await f.post(`/api/intel/next/${build.id}/act`, { op: "mark_demo" })).statusCode).toBe(400);
-    const ok = await f.post(`/api/intel/next/${build.id}/act`, { op: "skip", note: "Not today" });
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json()).toMatchObject({ ok: true, op: "skip", actionId: build.id });
+    expect((await f.get("/api/intel/next")).statusCode).toBe(404);
+    for (const op of ["copy", "hand_to_ezcoder", "skip"]) expect((await f.post("/api/intel/next/0123456789abcdef/act", { op })).statusCode).toBe(404);
+    expect((await f.get("/api/intel/briefing")).statusCode).toBe(200);
   });
 
   it("briefing validates caller and since; caller writes the cursor", async () => {

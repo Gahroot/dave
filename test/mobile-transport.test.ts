@@ -199,7 +199,7 @@ describe("phone transport against the Mac gateway", () => {
     expect(session).toMatchObject({ secret: "ek_phone_secret", expiresAt: 1_900_000_000 });
     expect(voice.mint).toHaveBeenCalledTimes(1);
     const base = `/api/voice/sessions/${session.sessionId}`;
-    const tool = await api.post<{ output: string }>(`${base}/tools`, { callId: "c1", name: "list_projects", args: {} });
+    const tool = await api.post<{ output: string }>(`${base}/tools`, { callId: "c1", name: "list_channels", args: {} });
     expect(typeof tool.output).toBe("string");
     expect(await api.post<unknown>(`${base}/end`, { reason: "user", transcript: [] })).toMatchObject({ ok: true });
     expect(seen.join("\n")).not.toContain(VOICE_TOKEN);

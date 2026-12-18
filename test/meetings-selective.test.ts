@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyObligation } from "../src/meetings/obligation.ts";
-import { meetingCandidates } from "../src/meetings/attention.ts";
 import { DEFAULT_INSTRUCTIONS, LEGACY_DEFAULT_INSTRUCTIONS_V1, PROMPT_VERSION, systemPrompt } from "../src/meetings/prompt.ts";
 import { intelHarness } from "./intel-fixture.ts";
 
@@ -8,8 +7,6 @@ let h: ReturnType<typeof intelHarness>;
 afterEach(() => h?.close());
 
 const NOW = new Date("2026-10-12T09:00:00.000Z");
-const projects = new Map([["p1", { name: "Acme", lastTechnicalActivityAt: null as string | null }]]);
-const inboxRows = () => meetingCandidates(h.meetings.items({ statuses: ["open"] }), projects, NOW);
 const intelItems = () => h.intel.store.items("p1").filter((i) => i.kind === "commitment");
 const pendingCommitments = () => h.intel.store.proposals("p1").filter((p) => p.status === "pending" && p.kind === "new_commitment");
 const changes = () => h.intel.store.changes("p1", 200).map((c) => c.summary);
@@ -54,11 +51,10 @@ describe("selective meetings", () => {
     expect(h.meetings.item("b")).toMatchObject({ strength: "firm", strengthSource: null });
   });
 
-  it("a tentative item makes no Inbox row, follow-up candidate or plan commitment, and counts nothing", async () => {
+  it("a tentative item makes no follow-up candidate or plan commitment, and counts nothing", async () => {
     h = intelHarness();
     h.addItem({ id: "idea", recordingId: "100", text: "We could maybe add export", strength: "tentative" });
     await h.intel.reconcile("p1");
-    expect(inboxRows()).toEqual([]);
     expect(h.meetings.followupCandidates("p1")).toEqual([]);
     expect(intelItems()).toEqual([]);
     expect(h.meetings.detail("100")?.counts.commitment).toBe(0);
@@ -71,7 +67,6 @@ describe("selective meetings", () => {
     const [x] = intelItems();
     expect(x?.status).toBe("open");
     expect(pendingCommitments()).toHaveLength(1);
-    expect(inboxRows()).toHaveLength(1);
 
     for (let cycle = 0; cycle < 2; cycle++) {
       await setStrength("c1", "tentative");
@@ -80,8 +75,7 @@ describe("selective meetings", () => {
       expect(pendingCommitments()).toHaveLength(0);
       expect(h.intel.store.proposals("p1").some((p) => p.status === "rejected" && p.kind === "new_commitment")).toBe(true);
       expect(changes()[0]).toBe("Reclassified as an idea, not a promise: Send the API docs to Acme");
-      expect(inboxRows()).toEqual([]);
-
+  
       await setStrength("c1", "firm");
       const items = intelItems();
       expect(items).toHaveLength(1);
@@ -89,8 +83,7 @@ describe("selective meetings", () => {
       expect(items[0]?.provenance.some((p) => p.sourceKind === "human" && p.label === "Promoted to a promise by you")).toBe(true);
       expect(pendingCommitments()).toHaveLength(1);
       expect(changes()).toContain("Restored as a promise: Send the API docs to Acme");
-      expect(inboxRows()).toHaveLength(1);
-    }
+      }
     // Idempotent: another reconcile changes nothing.
     const before = h.snapshot();
     await h.intel.reconcile("p1");

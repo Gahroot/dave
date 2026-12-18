@@ -3,7 +3,7 @@ import { retainedTasks, retainedSummary, retainedProject, SUMMARY_POLICY } from 
 import os from "node:os";
 import { canonicalPath, pathExists } from "../core/canonical-path.ts";
 import { detectProjects, signalForSource } from "../core/detect.ts";
-import { scoreRelevance, selectActive } from "../core/relevance.ts";
+import { scoreRelevance } from "../core/relevance.ts";
 import { scanProjectEvidence } from "../core/evidence-scan.ts";
 import { readSessionSummaries } from "../adapters/session-summary.ts";
 import { recentCommitSubjects } from "../adapters/git.ts";
@@ -27,8 +27,11 @@ export type BuildInput = {
   repo: Repo;
   home?: string;
   now?: Date;
-  /** How many top-ranked projects get a full evidence scan. */
-  summarizeLimit?: number;
+  /**
+   * Project ids that get a full evidence scan. Defaults to the projects selected in any channel
+   * (`repo.channelProjectIds()`); every other project keeps cached or cheap facts.
+   */
+  deepScan?: ReadonlySet<string>;
 };
 
 function newest(values: (string | null)[]): string | null {
@@ -37,10 +40,10 @@ function newest(values: (string | null)[]): string | null {
 }
 
 /**
- * Builds the whole portfolio with zero user input: discover, keep directories
- * with real project evidence, rank by evidence of current relevance, then
- * summarize the ones that matter. Summaries are reused unless their underlying
- * evidence changed.
+ * Builds the source catalog with zero user input: discover, keep directories
+ * with real project evidence, then deep-scan only the projects the owner
+ * selected in a channel. Nothing is ranked by activity. Summaries are reused
+ * unless their underlying evidence changed.
  */
 export async function buildPortfolio(input: BuildInput): Promise<Result<PortfolioProject[]>> {
   const now = input.now ?? new Date();
@@ -102,7 +105,7 @@ export async function buildPortfolio(input: BuildInput): Promise<Result<Portfoli
   // across this scan; per-source coverage can narrow this conservative boundary later.
   const tasksObserved = issues.length === 0;
 
-  // Pass 1: cheap facts for every project, enough to rank them.
+  // Pass 1: cheap facts for every project.
   type Draft = {
     id: string;
     canonical: string;
@@ -171,18 +174,16 @@ export async function buildPortfolio(input: BuildInput): Promise<Result<Portfoli
     });
   }
 
-  // Pass 2: rank, then deep-scan only the projects that look live.
+  // Pass 2: deep-scan exactly the channel-selected projects (no activity ranking decides who gets one).
   const ranked = drafts
     .map((d) => ({ draft: d, override: input.repo.override(d.id) }))
     .map((r) => ({
       ...r,
       relevance: scoreRelevance(r.draft.activity, r.draft.tasks, r.override, now),
     }))
-    .sort((a, b) => b.relevance.score - a.relevance.score || a.draft.name.localeCompare(b.draft.name));
+    .sort((a, b) => a.draft.name.localeCompare(b.draft.name) || a.draft.id.localeCompare(b.draft.id));
 
-  const toSummarize = new Set(selectActive(ranked.map((r) => ({
-    ...r.draft, override: r.override, relevance: r.relevance,
-  })), input.summarizeLimit).map((r) => r.id));
+  const toSummarize = input.deepScan ?? new Set(input.repo.channelProjectIds());
 
   const projects: PortfolioProject[] = [];
   for (const { draft, override, relevance } of ranked) {

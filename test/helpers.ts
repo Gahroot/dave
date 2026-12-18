@@ -63,3 +63,15 @@ export function project(over: Partial<PortfolioProject> = {}): PortfolioProject 
     ...over,
   };
 }
+
+/**
+ * Selects projects as sources of one fixture channel (raw SQL on channel tables, like the owner's choice would leave
+ * them). Only channel-selected projects are deep-scanned (docs/channels.md).
+ */
+export function selectInChannel(db: { prepare(sql: string): { run(...args: (string | number | null)[]): unknown } }, projectIds: string[], channel = "ch-000000000000000000000001"): void {
+  db.prepare("INSERT OR IGNORE INTO channels(id, name, created_at, updated_at) VALUES (?, 'Fixture channel', ?, ?)").run(channel, AT, AT);
+  projectIds.forEach((ref, i) => {
+    db.prepare("INSERT OR IGNORE INTO channel_sources(id, channel_id, kind, ref, label, added_at) VALUES (?, ?, 'project', ?, ?, ?)")
+      .run(`cs-${channel.slice(3, 15)}${String(i).padStart(12, "0")}`, channel, ref, ref, AT);
+  });
+}

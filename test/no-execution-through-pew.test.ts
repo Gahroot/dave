@@ -6,13 +6,12 @@ import type { FastifyInstance } from "fastify";
 import { buildServer } from "../src/server/index.ts";
 import { sourcePaths } from "../src/shared/paths.ts";
 import { memoryKeyStore } from "../src/meetings/credentials.ts";
-import { REFUSE_EXECUTION } from "../src/intel/next.ts";
 import { tempDir } from "./helpers.ts";
 
 /**
  * DAVE never starts work. Pew starts EZ Coder itself after a spoken yes; DAVE only prepares the brief and records
  * decisions. These checks pin that boundary: no route to Pew2's daemon, no Pew2 process, no agent import in the
- * prepared-action path, and the act route refuses the hand-off op.
+ * prepared-action path, and Pew2's old write routes (act, suggestion apply, triage) are gone.
  */
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
 
@@ -63,14 +62,17 @@ describe("DAVE never executes work through Pew", () => {
     expect(hits).toEqual([]);
   });
 
-  it("POST /api/intel/next/:id/act refuses hand_to_ezcoder with 409", async () => {
+  it("Pew2's write paths into DAVE are retired; its read-only feeds remain", async () => {
     const home = tempDir("dave-no-exec-"); homes.push(home);
     const app = await buildServer(sourcePaths(home, home), { meetings: { keyStore: memoryKeyStore(), fetch: (async () => Response.json({ items: [], next_cursor: null })) as typeof fetch, openAIConnected: () => false, inference: async () => "{}" } });
     apps.push(app);
     const headers = { host: "localhost:4317", origin: "http://localhost:4317" };
     const token = (await app.inject({ url: "/api/security/csrf", headers })).json().token as string;
-    const res = await app.inject({ method: "POST", url: "/api/intel/next/0123456789abcdef/act", headers: { ...headers, "x-dave-csrf": token }, payload: { op: "hand_to_ezcoder" } });
-    expect(res.statusCode).toBe(409);
-    expect(JSON.stringify(res.json())).toContain(REFUSE_EXECUTION);
+    const post = (url: string, payload: object) => app.inject({ method: "POST", url, headers: { ...headers, "x-dave-csrf": token }, payload });
+    expect((await post("/api/intel/next/0123456789abcdef/act", { op: "hand_to_ezcoder" })).statusCode).toBe(404);
+    expect((await post("/api/intel/recommendations/suggestions/apply", { id: "x" })).statusCode).toBe(404);
+    for (const url of ["/api/triage/preview", "/api/triage/apply", "/api/triage/undo"]) expect((await post(url, {})).statusCode).toBe(404);
+    expect((await app.inject({ url: "/api/intel/briefing?caller=pew", headers })).statusCode).toBe(200);
+    expect((await app.inject({ url: "/api/intel/proposals", headers })).statusCode).toBe(200);
   });
 });

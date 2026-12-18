@@ -1,10 +1,11 @@
 # Portfolio Command Center
 
-Open one ranked decision queue, find the project context, and remember what you
-handled. No setup forms, model calls, agent installation or business metadata.
-It reads existing EZBoss, EZCoder, pew2 and Git evidence. A quiet queue is valid.
-The opt-in extras below (delivery planning, Agent desk, Fathom meetings, Talk to DAVE)
-change this only after you connect them.
+DAVE's home is **one portfolio of channels you create**: each engagement is one channel,
+in your order, with its current account, what needs you and its sources (see
+`docs/channels.md`). Discovery reads existing EZBoss, EZCoder, pew2 and Git evidence only
+to offer a **catalog** of projects to choose from; nothing is ranked, promoted or queued
+for you. A quiet channel is valid. The opt-in extras below (Fathom meetings, Ask, Talk to
+DAVE, phone) change this only after you connect them.
 
 ## Run it
 
@@ -84,49 +85,21 @@ turn analysis on.
   by voice), re-analysis keeps your choice, and promoting an idea back restores its
   plan commitment unless you had closed it on purpose. Meetings analyzed before this
   change get the same rule-based reading straight away.
-- **Promises.** Open, overdue, due soon, or "not followed up" (7+ days, no work on
-  the project since). Evidence (a later meeting, commits, finished EZ Coder Play work, historical Agent desk runs,
-  finished milestones, done EZBoss tasks) only moves a promise to **Looks done?**;
-  you confirm. The 6-hourly follow-up check uses the model only with the switch on.
-- **Where it shows.** Inbox and Today (promises 60 to 90, client ideas 45), the
-  **Meetings** page, and a "From meetings" panel on each project's Work tab. A client
-  pain point's feature idea becomes plan work that DAVE can propose for execution.
+- **Evidence, not a queue.** Promises, asks and decisions found in a meeting are stored
+  as evidence a channel can cite. They create no Inbox rows, and the 6-hourly "Looks
+  done?" follow-up check is retired. Nothing closes a promise automatically.
+- **Where it shows.** The **Library** (meetings and Ask) and, once you select the meeting
+  or series as a channel source, inside that channel.
 - **Forget and disconnect.** "Forget meeting" deletes its transcript and items and
   prevents re-import. Disconnect removes the key and can keep or delete meetings.
   Transcripts stay in `pcc.db` (and its migration backups) on this Mac.
 
-## Clean up
+## Clean up (retired)
 
-Meeting analysis picks up many small promises that never mattered, and some of them
-then show as Overdue. **Clean up** in the rail, with a count of what looks like noise,
-lists them in six groups: overdue promises, old promises with no date (meeting at least
-3 weeks ago), ones DAVE thinks look done, old client asks (meeting at least 30 days
-ago), drafted decisions from meetings, and ideas that were never promises. Filter by
-project, meeting or text, use **Select all**
-per group, then **Clear N selected** or **Mark N done**. There is no confirm dialog: the
-click is the decision, and **Undo** is right there and under "Recent clean-ups".
-
-- **Clearing is not deleting.** A cleared meeting promise is marked dropped by you, so it
-  leaves Meetings, the Inbox, Focus and the ranking, and re-analysis keeps it dropped.
-- **One click clears it everywhere.** The same sentence can appear as a meeting promise,
-  an Inbox row, an inferred plan item and a "Confirm commitment" decision. Clean up
-  closes all of them together and logs one change per project. A plan item stays open if
-  it has another open meeting source, if you locked it, or if you added or confirmed it.
-  Those are reported as kept.
-- **Fewer duplicates from now on.** Closing a meeting promise yourself closes its
-  inferred plan item directly, with no "Drop as obsolete" decision. Rejecting a "Confirm
-  commitment" decision also drops its open meeting promise.
-- **Undo is safe.** Undo restores only items still exactly as the clean-up left them, so
-  anything you changed since is never overwritten.
-- Promises you confirmed or edited are hidden unless you switch on "Include ones you
-  confirmed", and they are never preselected. Clean up never runs on its own.
-- **By voice.** DAVE's voice and Pew can preview and clear noise by group (including
-  ideas), project, meeting, age or text, and undo it. Each clean-up needs your yes, and
-  applies exactly the items it previewed.
-
-Code: `src/triage/`, `src/server/triage-routes.ts`, `src/ui/sections/CleanupView.tsx`,
-`src/ui/cleanup-model.ts`. Entry links sit on Focus ("Clean up drafted decisions",
-"Clean up overdue promises") and in Meetings ("Clean up in bulk").
+Clean up, the Inbox and the meeting review queues are retired (`docs/channels.md`):
+there is no recurring list to clear. `/api/triage` is gone; earlier clean-up batches
+stay in `triage_batches`, untouched and readable. A channel review folds related
+observations into one outcome, fact or brief instead.
 
 ## Talk to DAVE (optional)
 
@@ -192,110 +165,36 @@ Code: `src/voice/`, `src/documents/`, `src/server/{voice,document}-routes.ts`,
 `src/ui/sections/focus/DirectionPanel.tsx`. Tests use a fake fetch and a fake
 extractor; nothing calls OpenAI or the Keychain.
 
-## Bounded delivery coordination (optional)
+## Delivery plans (retired)
 
-DAVE can coordinate any discovered project without a model connection. Manual
-copy/import remains available without execution. Alternatively, **Run this assignment
-in DAVE** opens Agent desk with the exact handoff. Valid structured reports return
-automatically; reported success never automatically accepts the milestone.
+Delivery coordination, finish lines, roadmaps and the planner are retired; their routes
+(`/api/projects/:id/delivery/*`, `/api/delivery/*`) are gone. Each channel now keeps one
+current account with phases and acceptance outcomes. Old delivery tables are kept
+untouched so history stays recoverable.
 
-1. Open the project, save its goal/user/workflow/stage with **Local coordination**,
-   then choose **Start delivering this**. Inbox tracks this delivery alongside your other active projects.
-2. Define 2–12 observable finish criteria, exclusions, and named human prerequisites.
-   Map criteria to milestones; unmapped criteria remain visibly uncovered.
-3. **Copy planning assignment**, review the returned 3–6-milestone JSON, and import
-   it locally. Existing code and dated reports are leads, not verified completion.
-4. **Prepare this assignment** persists its identity before copying. Only dependency-
-   ready, unblocked work is eligible. A separate review assignment is available.
-5. Paste the exact result JSON and review its preview. Saving never accepts work.
-   Failed/unrun checks, unknown criteria, and reported blockers prevent acceptance.
-6. Review all reported evidence and risks; explicitly accept or return the capability.
-   Returning or blocking upstream work invalidates dependent acceptance and handoffs,
-   but keeps reports. Changed goals/contracts/plans require fresh evidence.
-7. After all mapped criteria, milestones, and prerequisites are user-accepted, DAVE
-   stops at **Ready for pilot review**. This is not client signoff or a launch claim.
+## Home: your channels
 
-A report contains a version, project/plan/milestone/handoff IDs, per-criterion
-observations, command strings/exit codes, blockers and risks. Commands and paths
-remain inert text. Empty command arrays support manual observations; listed unrun
-commands must have a null exit code, not zero. Exact retries after a lost response
-are deduplicated. On conflict, reload saved state; drafts remain until you clear them.
+1. **Home** lists the channels you created, pinned first, then in your order. Activity
+   elsewhere never reorders it, and nothing creates a channel except you.
+2. Each card says where things stand and what needs you, or that nothing does.
+3. Open a channel for its current account, sources and coverage, acceptance and history.
+   Talk to DAVE about it; questions and hypotheticals never write.
+4. A cross-project briefing is available on request and creates no list.
 
-Optional model planning still requires an explicit provider/model and exact context
-approval. Selected nested `docs/` or `doc/` Markdown can be reviewed locally by exact
-path (8KB maximum); excluded/private names and symlinks outside the project fail
-closed. This is not a recursive repository audit. Context uses excerpts and names
-its truncation. No task lists, credentials, client uploads, or agent-state documents
-are approved through this feature. Completion never automatically calls a provider.
+Old addresses (`#focus`, `#queue`, `#projects`, `#cleanup`, `#delivery`) open Home;
+`#meetings` and `#ask` open the Library; `#connections` and `#issues` open Settings.
 
-Legacy reports remain available as **Legacy milestone queue and reports** until a
-finish contract is adopted. They are historical claims, not grandfathered acceptance.
+## Discovery catalog and deep scans
 
-## Daily flow
+`/api/portfolio` and `/api/refresh` keep the discovery scan current as the **source
+catalog** you choose from when setting up a channel. Projects are listed by name:
+commits, meetings, tasks or inactivity never rank or promote anything you see.
 
-1. **Decisions** shows up to three recommendations from one persisted queue.
-   **All** and the remaining count expose the rest; there is no separate Inbox.
-   Coverage appears first, including waiting projects outside the scan.
-2. Read the observed request and suggested next step. Human-waiting labels are
-   inferences from unresolved task text, not invented answers to missing decisions.
-   A useful blocker reason creates an inspection suggestion.
-3. **View project** opens matching details in one click. **Projects** searches
-   names and canonical paths; hash destinations survive reload and Back/Forward.
-4. **Copy path** or **Copy handoff** prepares bounded plain-text context, including
-   directory, request, next step, timestamps and source identity. Code and recognizable
-   credential patterns are omitted. Review context before sharing; arbitrary sensitive
-   prose cannot be reliably recognized. Clipboard denial leaves selectable text.
-   These copy actions do not launch an editor, shell command or agent.
-5. **Handled** acknowledges this evidence locally. **Tomorrow** stores 09:00 on
-   the next local calendar day; its absolute deadline appears in History.
-   **Not relevant** dismisses the revision. **Undo** reopens the same revision
-   only if it remains current. None of these completes an upstream task.
-
-Unchanged refreshes and restarts do not resurrect handled work. Meaningfully
-changed requests produce new revisions; unrelated activity and observation times
-alone do not. Disappeared conditions become inactive only after successful source
-observation. History remains when projects go missing or leave the active scan.
-The first scan establishes a seen baseline. Only displayed, visible queue items
-are marked seen; background refresh does not acknowledge work.
-
-Running tasks, pending counts, dirty files, concurrent task records, completed
-work, and failures found only in a session opening create **no automatic human
-obligation**. Completed tasks are excluded. Explicit review requests in unresolved
-task evidence can qualify. Technical activity remains available in project details.
-
-## How projects are ranked
-
-Automatically, by evidence that work is live right now:
-
-| Evidence | Weight |
-|---|---|
-| Unresolved explicit human request | 100; selected ahead of ordinary activity |
-| Worker mid-run | 40 |
-| Agent session in the last 24h | 30 (tapering to 6 by three weeks) |
-| Recent commit | 20 (tapering to 5) |
-| Pending tasks | up to 20 |
-| Repeated activity across separate days | up to 18 |
-| Blocked tasks | 15 |
-| Uncommitted work after a recent session | 12 |
-
-Score ≥ 30 makes a non-hidden project eligible for the **active deep scan**, capped
-at **12**. One shared selection rule ranks explicit human requests first, with
-stable ties. Cheap activity facts remain available for all discovered projects.
-Only the active set receives deep reads and generates new queue revisions.
-
-Coverage separates **checked**, **cached / not deep checked**, and **unavailable**.
-More waiting projects than fit in the cap produce a warning linked to the filtered
-directory, not an all-clear. Missing projects retain their last known context.
-A task/discovery read failure conservatively prevents absence-based reconciliation
-for that scan; per-source reconciliation and rotating scan coverage are deferred.
-Absence of business metadata never costs a project a point.
-
-### Optional controls
-
-Expand a project to pin, hide or correct a summary. Corrections survive
-regeneration. Pinning influences selection but does not override the cap or the
-priority of explicit human requests. Hidden projects remain searchable in the
-directory and are excluded from new queue generation.
+Only projects selected as a source in some channel (not removed) get a **deep scan**
+(sessions, docs, commit subjects, summary). Every other project keeps cached or cheap
+facts. The work watcher likewise covers only channel-selected projects. Coverage
+separates **checked**, **cached / not deep checked** and **unavailable**. Today, the
+Inbox, pin/hide overrides and summary corrections are retired; their rows stay in storage.
 
 ## Technical activity vs. progress
 
@@ -308,12 +207,9 @@ and session evidence is used to explain what that activity was probably about.
 GET requests reuse snapshots younger than 60 seconds and coalesce one refresh
 when stale. The page updates at most once a minute while visible and checks on
 return. **Pause auto-updates** stops automatic requests. Hidden tabs do not poll.
-Local queue actions update stored state without an external rescan. Snooze expiry
-is evaluated even for cached responses. Failed refreshes preserve the last usable
-snapshot and offer Retry. A focused decision stays in place until an explicitly
-prepared update is applied.
+Failed refreshes preserve the last usable snapshot and offer Retry.
 
-Deep reads are bounded to the selected active projects. Fingerprints avoid
+Deep reads are bounded to the channel-selected projects. Fingerprints avoid
 unnecessary summary regeneration, **not** all rereads: scans must observe sources
 to detect changes. Sessions use the opening 16 KB of the newest five files, not
 latest outcomes or full transcripts. Historical failures are explicitly uncertain.
@@ -437,140 +333,27 @@ project costs its own data and one row in Issues — never the whole dashboard.
 - Summaries derive from the opening request of a session, not the full
   transcript, so a session that changed direction mid-way reports its start.
 
-## Next best action and roadmaps
+## Retired: Focus, Inbox, Decisions and next actions
 
-**Focus** is the home: delivery projects most behind first, each with its next move
-(see "Delivery order and task lists" below). The older single-objective view is still
-computed for the change log and `GET /api/intel/focus`, but Focus no longer shows it.
+Focus, the Inbox's "Do this next", Decisions, roadmaps, prepared next actions and the
+recommendation ledger are retired. `GET /api/intel/focus`, `GET /api/intel/next`,
+`POST /api/intel/next/:id/act`, the suggestion apply POST and every write route of the
+old plan (outcome, schedule, steps, demo, tasks/sent, finish line, items, verify,
+reopen, proposal accept/reject, direction, notes, reconcile) are gone. The 15-minute
+re-rank no longer runs. `GET /api/intel/projects/:id` and
+`GET /api/intel/recommendations/review` stay as read-only history.
 
-The Inbox opens with one **Do this next** card: the single most valuable action across
-agent runs, delivery steps, inbox items and roadmap gaps, with why it matters and what
-"finished" means. Waiting and paused work never competes. Ranking is in
-`src/ui/top-action.ts` (age only breaks ties inside a tier).
+## Work evidence and Pew
 
-`GET /api/delivery/roadmaps` returns, per active delivery project, the finish line,
-milestone/criterion progress and **gaps**: open promises and client asks from Fathom
-meetings that no milestone, acceptance line or finish criterion covers (word-overlap
-match in `src/model/roadmap.ts`, no model call). Gaps from meetings newer than the plan
-are marked as new. Nothing is closed automatically.
+- **Noticing work.** Every 60 s DAVE reads finished EZ Coder runs and new local commits,
+  read-only, for channel-selected projects only. Merged GitHub pull requests are opt-in
+  in Settings (read-only `gh pr list` every 10 minutes). Work evidence never verifies
+  anything on its own.
+- **Pew.** Pew2 keeps two read-only feeds: `GET /api/intel/briefing?caller=pew` and
+  `GET /api/intel/proposals[/:id]`. Its old write paths into DAVE (triage, act,
+  suggestion apply) are retired. Only Pew starts EZ Coder, after your yes; DAVE never does.
 
-## Closed loop: what moved, and the prepared next action
-
-DAVE notices finished work on its own, checks it against the finish line, and keeps
-one prepared next action ready. It never starts work itself.
-
-- **Noticing work.** Every 60 s DAVE reads finished EZ Coder runs (the start and end
-  of each session file) and new local commits, both read-only. Merged GitHub pull
-  requests are opt-in: switch on "Check GitHub for merged pull requests" in
-  **Connections** and DAVE runs read-only `gh pr list` with your existing sign-in every
-  10 minutes. Work is matched to the plan through the `DAVE-Objective:` marker that
-  DAVE's briefs and commit trailers carry, and otherwise by title.
-- **What moved.** Each event gets a report on Focus: which plan items advanced, what is
-  still missing (items, acceptance checks, delivery steps), and whether the next action
-  changed. Code evidence only ever reaches "looks implemented"; verifying is yours.
-- **Prepared next action.** The Focus hero shows one action, already prepared: a single
-  main button, a draft where one helps (a message to chase a client, a verify
-  checklist, a demo agenda, a brief for EZ Coder), what "done" means, the evidence it
-  rests on and what DAVE couldn't confirm. Similar decisions arrive as one batch.
-  **Skip** and **Later** take it off the list until the evidence changes or the date
-  passes. "Hand to EZ Coder" is a brief to copy: DAVE refuses to start it.
-- **Pew.** When you ask, Pew reads `GET /api/intel/briefing?caller=pew` for the next
-  action, what moved since you last asked (remembered by DAVE, so restarts don't reset
-  it) and the decisions waiting. With your spoken yes, Pew can answer, skip or defer
-  that action and clean up noise. Only Pew starts EZ Coder, through its own
-  `delegate_backlog_item` and after your yes.
-- **How DAVE's picks compared with yours.** Every recommendation is logged and later
-  marked followed, overridden, skipped, deferred, superseded or expired, with what you
-  did instead. The panel on Focus shows the agreement rate, recent overrides and
-  patterns, and can suggest a priority change. Nothing changes until you click it.
-
-Code: `src/work/`, `src/intel/prepare.ts`, `src/intel/next.ts`, `src/intel/briefing.ts`,
-`src/intel/ledger.ts`, `src/intel/review.ts`. Routes sit under the guarded `/api/intel`
-prefix. For UI work, `node --experimental-strip-types test/fixtures/seed-ui.ts <tmp dir>`
-builds an isolated fixture home, and `test/fixtures/serve-ui.ts <tmp dir>` (with `HOME`
-and `PCC_HOME` set as it asks) serves it without schedulers, Keychain or network.
-
-## Delivery order and task lists
-
-DAVE's job here is to give a solo developer more capacity, not more admin. It only
-suggests and produces text. It never launches EZcoder or an agent and never contacts
-anyone. Logic lives in `src/intel/delivery.ts` and `src/intel/scope.ts`, which are pure:
-the clock is passed in and iteration is sorted, so the same input gives the same output.
-
-**Home order.** Projects with a confirmed finish line are ranked by a "most behind"
-score from 0 to 100, highest first. Every row shows the score's parts:
-
-- *Behind schedule* (50%): how far time used runs ahead of work done, between the start
-  date (or the date the finish line was confirmed) and the target date. 100 once the
-  target date has passed and the work isn't finished.
-- *Distance from delivery* (30%): `100 − % done`.
-- *Stalled* (20%): 7 points per day since real progress, capped at 100.
-
-With no target date the last two parts are weighted 60/40, and "Set a target date"
-becomes a move. One click accepts DAVE's suggestion, which is the latest due date
-among finish-line items and your own commitments. Projects without a confirmed finish
-line sit under **Needs a finish line**. Delivered projects sit under **Delivered**.
-Money and payment terms are not part of the score. Your Direction priority and
-paid-when show on the row but do not change this order (see "Talk to DAVE").
-
-**% done.** Production-ready is worth 70%, split evenly across finish-line items, and an
-item counts only once **you** mark it Verified. *Live*, *Client using it* and *Signed
-off* are 10% each and are marked by you. Only verifying an item or marking a step
-counts as real progress. EZcoder reporting a task done, or a matching commit, only makes
-an item "looks built", which turns into a *Verify* move.
-
-**Moves.** Moves are what only you can do: decide a proposal, chase a client blocker,
-verify built work, rethink a task that came back "Not right" twice, mark the next
-step, show verified work to the client (three or more unseen items, or production-ready
-with any unseen), or set a target date. At most three show at once, and the rest sit
-behind a disclosure. Until the finish line is confirmed, the only move is to confirm it.
-
-**Lanes.** Each item is on the **Finish line**, **Extra** or **Phase 2**. Until you choose,
-DAVE guesses from wording ("polish", "dark mode", "later", "v2" …) and labels the guess.
-Your choice is stored and always wins. New client asks found in meetings are filed with
-one click into any lane, or rejected. Extras and Phase 2 sit in a collapsed **Bells &
-whistles** list with a pitch-ready copy and are never suggested as tasks.
-
-**Suggested tasks.** Open finish-line work becomes an ordered list of standalone
-EZcoder tasks:
-
-```
-So that <what the client gets>
-Why: "<client's words>" (<meeting>) or the agreed finish line
-Build: <item>
-Done when:
-- <acceptance line>
-Context: <project>. Finish line: <…>. Stay within this task; do not deploy, merge or contact the client. Report what you changed and how you checked it.
-```
-
-Order: work already started, then the riskiest part (integrations, auth, payments,
-migrations, deploys), then the earliest due date, then whatever unblocks the most. A
-dependency that is ready comes first. Drafted goals and done-when lines are labelled
-and editable, and changing a goal resets the "Not right" count. A task **pauses** under
-"Paused until you answer" when it is blocked, waits on a client or third-party
-blocker, waits on a pending conflict, deadline or scope decision, has come back "Not
-right" twice, or depends on paused work. The question it waits on becomes one of your moves.
-
-**Copying is sending.** *Copy all* or a single *Copy* records those tasks as sent, and
-*Undo* or *Put back* reverses it. If the clipboard fails, the text stays selectable with
-a *Mark as sent* button. A task that already matches an open EZcoder task by title (at
-least 60% of significant words) shows as sent with "In EZcoder, matched by title".
-*Verified* or *Not right* is one click. *Not right* reopens the item and puts it back on
-the list. The demo move clears on the next linked meeting or with *Shown to the client*.
-
-**Agreements.** Paste an agreement or statement of work under *Edit the finish line*.
-`src/intel/agreement.ts` runs in the browser and pulls out deliverables (under scope,
-deliverable or feature headings) and acceptance lines. It skips out-of-scope, payment
-and legal sections. The pasted text never leaves the browser. Only the lines you tick
-are saved.
-
-Routes (all under the loopback and CSRF guard):
-
-- `PUT /api/intel/projects/:id/schedule`: target and start date. Returns 409 until the finish line is confirmed.
-- `POST /api/intel/projects/:id/steps`: mark *Live*, *Using* or *Signed off*.
-- `POST /api/intel/projects/:id/demo`: shown to the client.
-- `POST /api/intel/projects/:id/tasks/sent`: sent or put back. Every id must belong to the project.
-- `POST /api/intel/projects/:id/finish-line`: add confirmed finish-line items. Duplicates are skipped and counted.
-- `POST /api/intel/items/:itemId/verify` and `/reopen`.
-- `PATCH /api/intel/items/:itemId`: now also accepts `lane` and `goal`.
-- `POST /api/intel/proposals/:id/accept`: now accepts an optional `lane`.
+Code: `src/work/`, `src/intel/briefing.ts`, `src/intel/proposals.ts`. For UI work,
+`node --experimental-strip-types test/fixtures/seed-ui.ts <tmp dir>` builds an isolated
+fixture home, and `test/fixtures/serve-ui.ts <tmp dir>` serves it without schedulers,
+Keychain or network.

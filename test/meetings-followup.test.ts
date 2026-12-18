@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { openDb, type Db } from '../src/db/index.ts';
 import type { DatedCommit } from '../src/adapters/git.ts';
 import { memoryKeyStore } from '../src/meetings/credentials.ts';
 import { DISCLOSURE_VERSION } from '../src/meetings/disclosure.ts';
-import { gatherEvidence, parseFollowup } from '../src/meetings/followup.ts';
+import { gatherEvidence } from '../src/meetings/followup.ts';
 import { createMeetingService, type MeetingService } from '../src/meetings/service.ts';
 import { PlanningFailure, type InferenceRequest } from '../src/providers/openai.ts';
 import type { PortfolioProject } from '../src/shared/types.ts';
@@ -66,131 +66,24 @@ function setup(options: { connected?: boolean; answer?: (req: InferenceRequest) 
   return { service, calls, gitCalls, commits, item: () => service.store.item('mi-0123456789abcdef01234567') };
 }
 
-describe('follow-up check refuses without consent', () => {
-  it.each([
-    ['the switch is off', (s: MeetingService) => { void s; }],
-    ['the consent version is outdated', (s: MeetingService) => { s.store.setAutoExtract(true, 'an-older-disclosure', NOW.toISOString()); }],
-  ])('makes no model call and changes no promise when %s', async (_, arrange) => {
-    const { service, calls, gitCalls, item } = setup();
-    arrange(service);
-    await service.runFollowup();
-    expect(calls).toHaveLength(0);
-    expect(gitCalls).toHaveLength(0);
-    expect(item()?.status).toBe('open');
-  });
-
-  it('makes no model call when OpenAI is disconnected, even with the switch on', async () => {
-    const { service, calls, gitCalls, item } = setup({ connected: false });
-    service.store.setAutoExtract(true, DISCLOSURE_VERSION, NOW.toISOString());
-    await service.runFollowup();
-    expect(calls).toHaveLength(0);
-    expect(gitCalls).toHaveLength(0);
-    expect(item()?.status).toBe('open');
-  });
-
-  it('is not enabled by a one-off Analyze consent', async () => {
-    const { service, calls, gitCalls, item } = setup();
-    const entries = [{ speaker: 'Jane', email: 'jane@acme.com', timestamp: '00:00:05', text: 'The export keeps timing out on large ranges.' }];
-    service.store.upsertMeeting(meetingFixture('200'), NOW.toISOString());
-    service.store.saveTranscript('200', entries, { hash: 'h', bytes: 50, status: 'imported', skipReason: null }, NOW.toISOString());
-    service.analyze('200', DISCLOSURE_VERSION);
-    await service.idle();
-    expect(calls.map(c => c.cacheKey)).toEqual(['dave-meetings-v1']);
-    // One-off consent is passed per request and never stored.
-    expect(service.store.settings()).toMatchObject({ autoExtract: false, consentVersion: null });
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-    expect(gitCalls).toHaveLength(0);
-    expect(item()?.status).toBe('open');
-  });
-});
-
-describe('follow-up check with consent', () => {
-  it('sends only titles and dates, and marks the promise "Looks done?" without closing it', async () => {
+describe('the "Looks done?" follow-up check is retired', () => {
+  it('never asks the model about promises and never marks one "Looks done?", even with consent and a connection', async () => {
     const { service, calls, item } = setup();
     service.store.setAutoExtract(true, DISCLOSURE_VERSION, NOW.toISOString());
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-    const payload = JSON.parse(calls[0]!.user) as { project: string; promises: unknown[]; evidence: { title: string; kind: string }[] };
-    expect(payload.project).toBe('Acme');
-    expect(payload.promises).toEqual([{ handle: 'C1', text: 'Send the API docs', promised_on: '2026-09-20' }]);
-    // Newest first; nothing from before the meeting; EZ Coder's own tasks excluded.
-    expect(payload.evidence.map(e => [e.kind, e.title])).toEqual([
-      ['commit', 'docs: publish API reference for Acme'],
-      ['task', 'Publish API docs'],
-    ]);
-    expect(calls[0]!.user).not.toContain('/work/acme');
-    expect(item()).toMatchObject({ status: 'looks_done', statusSource: 'evidence', suggestedStatus: 'done' });
-    expect(item()?.statusNote).toContain('Commit "docs: publish API reference for Acme"');
-
-    // Due again only after six hours.
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-  });
-
-  it('only asks again when new evidence arrives, and never re-suggests evidence the owner rejected', async () => {
-    let answer = JSON.stringify({ done: [] });
-    const { service, calls, commits, item } = setup({ answer: () => answer });
-    const due = () => service.store.updateSyncState({ followupAt: null });
-    service.store.setAutoExtract(true, DISCLOSURE_VERSION, NOW.toISOString());
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-    due();
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-
-    // New evidence arrives: asked again, and the model cites the release commit.
-    commits.unshift({ at: '2026-09-28T09:00:00.000Z', subject: 'release: ship API docs site' });
-    answer = JSON.stringify({ done: [{ promise: 'C1', evidence: ['E1'] }] });
-    due();
-    await service.runFollowup();
-    expect(calls).toHaveLength(2);
-    expect(item()).toMatchObject({ status: 'looks_done', statusNote: expect.stringContaining('release: ship API docs site') });
-    service.setItemStatus(item()!.id, 'not_yet');
-
-    // Unchanged evidence: nothing is sent.
-    due();
-    await service.runFollowup();
-    expect(calls).toHaveLength(2);
-
-    // More evidence arrives, but the model cites only the rejected commit (now E2): no suggestion.
-    commits.unshift({ at: '2026-09-29T09:00:00.000Z', subject: 'chore: bump deps' });
-    answer = JSON.stringify({ done: [{ promise: 'C1', evidence: ['E2'] }] });
-    due();
-    await service.runFollowup();
-    expect(calls).toHaveLength(3);
-    expect(item()?.status).toBe('open');
-  });
-
-  it('ignores invented handles and evidence from before the promise', async () => {
-    const { service, item } = setup({ answer: () => JSON.stringify({ done: [{ promise: 'C9', evidence: ['E1'] }, { promise: 'C1', evidence: ['E7'] }] }) });
-    service.store.setAutoExtract(true, DISCLOSURE_VERSION, NOW.toISOString());
-    await service.runFollowup();
-    expect(item()?.status).toBe('open');
-  });
-
-  it('stops when the connection is lost, and tries again at the next check', async () => {
-    const { service, calls, item } = setup({ answer: () => { throw new PlanningFailure('connection_required'); } });
-    service.store.setAutoExtract(true, DISCLOSURE_VERSION, NOW.toISOString());
-    await service.runFollowup();
-    expect(calls).toHaveLength(1);
-    expect(item()?.status).toBe('open');
-    expect(service.store.syncState().followupAt).toBeNull();
-    await service.runFollowup();
-    expect(calls).toHaveLength(2);
+    expect('runFollowup' in service).toBe(false);
+    // The scheduler's tick is sync + automatic analysis only; it used to chain the follow-up check after them.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    try {
+      service.startScheduler();
+      await vi.advanceTimersByTimeAsync(7 * 3_600_000);
+    } finally { vi.useRealTimers(); }
+    await new Promise(r => setTimeout(r, 20));
+    expect(calls.filter(c => c.cacheKey !== 'dave-meetings-v1')).toEqual([]);
+    expect(item()).toMatchObject({ status: 'open', suggestedStatus: null });
   });
 });
 
-describe('follow-up parsing and evidence', () => {
-  it.each([
-    ['not JSON', 'nope', null],
-    ['extra keys', JSON.stringify({ done: [], note: 'x' }), null],
-    ['unknown handles dropped', JSON.stringify({ done: [{ promise: 'C2', evidence: ['E1'] }, { promise: 'C1', evidence: ['E9', 'E1', 'E1'] }] }), [{ promise: 'C1', evidence: ['E1'] }]],
-    ['no evidence dropped', JSON.stringify({ done: [{ promise: 'C1', evidence: [] }] }), []],
-  ])('%s', (_, raw, expected) => {
-    expect(parseFollowup(raw, new Set(['C1']), new Set(['E1']))).toEqual(expected);
-  });
-
+describe('local work evidence', () => {
   it('collects only accepted agent runs finished after the meeting', async () => {
     const run = db.prepare(`INSERT INTO agent_runs(id, project_id, request_key, request_json, title, prompt, criteria_json, checks_json, status, branch, next_prompt, created_at, updated_at)
       VALUES (?, 'p1', ?, '{}', ?, 'p', '[]', '[]', ?, ?, '', ?, ?)`);

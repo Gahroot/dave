@@ -262,8 +262,9 @@ export type ChannelCard = {
   needsMe: string | null;
   acceptance: AcceptanceCount | null;
   quiet: boolean;
-  /** checked = every selected source was read; partial = some were not; unchecked = DAVE could not check. */
-  check: "checked" | "partial" | "unchecked";
+  /** checked = every selected source was read; partial = some were not; unchecked = sources are selected but DAVE could
+   * read none of them; no_sources = nothing selected yet (calm: the channel runs on what the owner tells DAVE). */
+  check: "checked" | "partial" | "unchecked" | "no_sources";
   checkDetail: string | null;
   changedSinceViewed: boolean;
   /** Who the channel is waiting on, for the "awaiting me / awaiting client" filters. */
@@ -517,7 +518,7 @@ export type CommercialView = {
  * Routes (all loopback + CSRF/origin guard, JSON bodies ≤ 64 KB). Owner: src/server/channel-routes.ts unless marked [work]
  * (src/server/channel-work-routes.ts). Errors: {error: string} with 400 / 404 / 409 / 503 (model unavailable).
  *
- *  GET   /api/channels                               -> PortfolioHome
+ *  GET   /api/channels[?archived=1]                  -> PortfolioHome (archived=1: only archived cards, for restore)
  *  POST  /api/channels            {name, client?, kind?, purpose?, group?} -> ChannelDetail
  *  POST  /api/channels/order      {ids: string[]}    -> PortfolioHome          (owner order; pinned still first)
  *  GET   /api/channels/catalog?q=                    -> Catalog

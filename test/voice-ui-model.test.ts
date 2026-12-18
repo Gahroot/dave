@@ -51,8 +51,10 @@ describe("voice ui model", () => {
     expect(documentTextNote({ ...doc, textState: "unavailable" })).toMatch(/^\[Update\] DAVE could not read text from "Brief\.pdf"/);
     expect(contextNote({ route: "focus", projectId: "p1" }, "Acme")).toBe("[Context] The user is now looking at the focus page. Project: \"Acme\" (id p1). Do not reply to this note.");
     expect(contextNote({ route: "meetings", projectId: null }, null)).toContain("No project is selected");
-    expect(pageContext("#focus?project=p1")).toEqual({ route: "focus", projectId: "p1" });
-    expect(pageContext("#projects?id=p2")).toEqual({ route: "projects", projectId: "p2" });
+    const ch = "ch-0123456789abcdef01234567";
+    expect(pageContext(`#channel/${ch}?view=work`)).toEqual({ route: `channel/${ch}`, projectId: null });
+    expect(pageContext("#library?section=meetings")).toEqual({ route: "library", projectId: null });
+    expect(pageContext("#focus?project=p1")).toEqual({ route: "home", projectId: null });
     expect(pageContext("#voice")).toEqual({ route: "voice", projectId: null });
   });
   it("diffs focus into update notes", () => {

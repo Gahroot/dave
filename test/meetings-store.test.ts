@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDb, type Db } from '../src/db/index.ts';
-import { applyInboxAction } from '../src/meetings/attention.ts';
 import { MAX_SYNC_RUNS, meetingStore } from '../src/meetings/store.ts';
 import { meetingFixture } from './meeting-fixtures.ts';
 
@@ -101,7 +100,7 @@ describe('meeting store', () => {
     expect(store.detail('100')).toMatchObject({ summary: { headline: 'Export pain', direction: ['d'] }, model: 'gpt-6-astra' });
   });
 
-  it('maps only meeting Inbox rows back to their item, and Inbox actions skip other rows', () => {
+  it('maps only meeting Inbox rows back to their item (legacy rows stay readable)', () => {
     const store = meetingStore(db);
     store.upsertMeeting(meetingFixture('100'), NOW);
     insertItem('i1', '100');
@@ -112,12 +111,6 @@ describe('meeting store', () => {
     expect(store.meetingItemForInbox('meeting-row')).toBe('i1');
     expect(store.meetingItemForInbox('task-row')).toBeNull();
     expect(store.meetingItemForInbox('missing')).toBeNull();
-    expect(applyInboxAction(store, 'task-row', 'handled', new Date(NOW))).toBe(false);
-    expect(store.item('i1')?.status).toBe('open');
-    expect(applyInboxAction(store, 'meeting-row', 'undo', new Date(NOW))).toBe(false);
-    expect(applyInboxAction(store, 'meeting-row', 'tomorrow', new Date(NOW))).toBe(false);
-    expect(applyInboxAction(store, 'meeting-row', 'handled', new Date(NOW))).toBe(true);
-    expect(store.item('i1')).toMatchObject({ status: 'done', statusSource: 'user', statusNote: 'Changed from the Inbox', statusChangedAt: NOW });
   });
 
   it('withdraws a "Looks done?" that quotes a forgotten meeting, and keeps other suggestions', () => {
@@ -195,26 +188,3 @@ describe('meeting store', () => {
   });
 });
 
-describe('meeting digest for delivery planning', () => {
-  it('lists only this project\'s open promises, open pain points and decisions, without quotes or names', async () => {
-    const { meetingDigest } = await import('../src/meetings/digest.ts');
-    const store = meetingStore(db);
-    store.upsertMeeting(meetingFixture('100'), NOW);
-    db.exec("INSERT INTO projects VALUES('p2','/work/beta','Beta','2026-01-01','2026-01-01')");
-    insertItem('i1', '100', { quote: 'SECRET QUOTE one' });
-    insertItem('i2', '100', { status: 'done', text: 'Closed promise' });
-    insertItem('i3', '100', { kind: 'pain_point', speaker: 'Jane Client', speaker_role: 'client', text: 'Export times out', quote: 'SECRET QUOTE two' });
-    insertItem('i4', '100', { kind: 'decision', text: 'Ship filter next', quote: 'SECRET QUOTE three' });
-    insertItem('i5', '100', { project_id: 'p2', text: 'Other project promise' });
-    const digest = meetingDigest(store, 'p1');
-    expect(digest).toEqual({
-      promises: [{ text: 'Send the API docs', due: null, promisedOn: '2026-09-28' }],
-      painPoints: [{ text: 'Export times out', idea: null }],
-      decisions: [{ text: 'Ship filter next', decidedOn: '2026-09-28' }],
-    });
-    const text = JSON.stringify(digest);
-    expect(text).not.toContain('SECRET QUOTE');
-    expect(text).not.toContain('Jane');
-    expect(text).not.toContain('@');
-  });
-});

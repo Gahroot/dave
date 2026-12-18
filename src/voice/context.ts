@@ -1,102 +1,43 @@
 /**
- * The live context block appended to DAVE's instructions. Bounded, speakable, never meeting transcripts or quotes.
+ * The live context block appended to DAVE's instructions. Bounded, speakable, never meeting transcripts, quotes,
+ * private notes or commercial details: it covers the whole portfolio, so nothing channel-private belongs here.
  */
-import type { DirectionNote, Freshness, Lane } from "../intel/types.ts";
+import type { ChannelServices } from "../channels/services.ts";
+import { getChannel, listChannels } from "../channels/store.ts";
+import { understanding } from "../channels/understanding.ts";
 import type { PageContext } from "./types.ts";
-import type { VoiceIntel } from "./deps.ts";
 import { speakable } from "./safety.ts";
 
 export const CONTEXT_MAX_CHARS = 6000;
 
-export type GapInput = {
-  projectName: string;
-  hasFinishLine: boolean;
-  paidWhen: string | null;
-  targetDate: string | null;
-  focusItems: { id: string; title: string; lane: Lane | null }[];
-  topObjectiveTargets: string[] | null;
-  freshness: Freshness;
-};
+export type ContextDeps = { channels: ChannelServices; lastSummary: () => string | null };
 
-/** Plain-words gaps between what you want and what DAVE knows. Pure. */
-export function alignmentGaps(g: GapInput): string[] {
-  const out: string[] = [];
-  const n = g.projectName;
-  if (!g.hasFinishLine) out.push(`${n} has no finish line yet.`);
-  if (!g.paidWhen) out.push(`${n} has no "paid when" yet.`);
-  if (g.hasFinishLine && !g.targetDate) out.push(`${n} has no target date.`);
-  for (const f of g.focusItems) if (f.lane === "extra" || f.lane === "phase2") out.push(`${n}: "${f.title}" matters most to you but is filed under ${f.lane === "extra" ? "extras" : "phase 2"}.`);
-  if (g.focusItems.length && g.topObjectiveTargets && !g.topObjectiveTargets.some((id) => g.focusItems.some((f) => f.id === id))) out.push(`${n}: DAVE's top pick does not work on what you said matters most.`);
-  if (g.freshness === "stale") out.push(`${n}: DAVE's picture is more than a day old.`);
-  if (g.freshness === "never") out.push(`${n} was never checked by DAVE.`);
-  return out.map((s) => speakable(s, 240));
+/** The channel the user is looking at: the page context id or a #channel/<id> route. */
+export function pageChannelId(channels: ChannelServices, page: PageContext): string | null {
+  const fromRoute = page.route.match(/^#?channel\/(ch-[0-9a-f]{24})/)?.[1] ?? null;
+  const id = page.projectId ?? fromRoute;
+  return id && getChannel(channels.db, id) ? id : null;
 }
-
-export type ContextDeps = {
-  intel: VoiceIntel;
-  lastSummary: () => string | null;
-  projectName: (id: string) => string | null;
-};
-
-/** Gaps for one project from the intel service. */
-export function projectGaps(intel: VoiceIntel, projectId: string): string[] {
-  const pi = intel.projectIntel(projectId);
-  const items = new Map(pi.items.map((i) => [i.id, i]));
-  return alignmentGaps({
-    projectName: pi.projectName,
-    hasFinishLine: !!pi.outcome,
-    paidWhen: pi.direction.paidWhen,
-    targetDate: pi.plan.progress.targetDate,
-    focusItems: pi.direction.focusItemIds.flatMap((id) => { const i = items.get(id); return i ? [{ id, title: i.title, lane: i.lane }] : []; }),
-    topObjectiveTargets: pi.objective ? pi.objective.targetItemIds : null,
-    freshness: pi.freshness,
-  });
-}
-
-const noteLine = (n: DirectionNote, name: (id: string) => string | null): string =>
-  `- ${n.createdAt.slice(0, 10)}${n.projectId ? ` (${name(n.projectId) ?? "a project"})` : ""}: ${speakable(n.text, 200)}`;
 
 export function voiceContext(deps: ContextDeps, page: PageContext, now: Date): string {
-  const lines: string[] = [];
   const s = (t: string, max = 200) => speakable(t, max);
-  lines.push("## Live context (from DAVE's own records)");
-  lines.push(`Today is ${now.toISOString().slice(0, 10)}.`);
-  const here = page.projectId ? deps.projectName(page.projectId) : null;
-  lines.push(`The user is on the ${s(page.route.replace(/^#/, "").split(/[?/]/)[0] || "focus", 40)} page${here ? `, looking at ${s(here, 80)}` : ""}.`);
-  let gaps: string[] = [];
+  const lines: string[] = ["## Live context (from DAVE's own records)", `Today is ${now.toISOString().slice(0, 10)}.`];
+  const hereId = pageChannelId(deps.channels, page);
+  const here = hereId ? getChannel(deps.channels.db, hereId) : null;
+  lines.push(`The user is on the ${s(page.route.replace(/^#/, "").split(/[?/]/)[0] || "home", 40)} page${here ? `, looking at the ${s(here.name, 80)} channel` : ""}.`);
   try {
-    const focus = deps.intel.focus();
-    const rows = focus.projects.slice(0, 6);
-    if (rows.length) {
-      lines.push("Projects (DAVE's recommended order):");
-      for (const r of rows) {
-        let paid: string | null = null, priority: number | null = null;
-        try { const d = deps.intel.direction(r.projectId); paid = d.paidWhen; priority = d.priority; } catch { /* direction unavailable */ }
-        const behind = r.delivery.behind ? `behind score ${r.delivery.behind.score}` : "finish line not confirmed";
-        lines.push(`- ${s(r.projectName, 60)} [id ${r.projectId}]: finish line ${r.outcome ? `"${s(r.outcome, 160)}"` : "not set"}; paid when ${paid ? `"${s(paid, 120)}"` : "not set"}; priority ${priority ?? "none"}; ${behind}; next move: ${r.nextMove ? s(r.nextMove, 120) : "none"}.`);
+    const channels = listChannels(deps.channels.db);
+    if (!channels.length) lines.push("The user has no channels yet. Offer to help create the first one from the home page.");
+    else {
+      lines.push("Channels, in the user's own order (never re-rank them):");
+      const order = here ? [here, ...channels.filter((c) => c.id !== here.id)] : channels;
+      for (const c of order.slice(0, 12)) {
+        const u = understanding(deps.channels, c, { persist: false, includePrivate: false });
+        const needs = u.needsMe[0] ? `needs you: ${s(u.needsMe[0].text, 140)}` : "nothing needs you";
+        lines.push(`- ${s(c.name, 60)}${c.client && c.client !== c.name ? ` (${s(c.client, 60)})` : ""}${c.state === "paused" ? " [paused]" : ""}: ${s(u.objective?.text ?? "no objective yet", 160)}; ${needs}${u.provisional ? "; provisional" : ""}.`);
       }
     }
-    const missing = focus.projects.filter((r) => !r.outcome).map((r) => s(r.projectName, 60));
-    if (missing.length) lines.push(`No finish line yet: ${missing.slice(0, 10).join(", ")}.`);
-    if (focus.decisions.length) {
-      lines.push(`Decisions waiting (${focus.decisions.length}):`);
-      for (const d of focus.decisions.slice(0, 3)) lines.push(`- ${s(d.projectName, 60)}: ${s(d.summary, 160)}`);
-    }
-    const today = now.toISOString().slice(0, 10);
-    const overdue = focus.external.commitments.filter((c) => c.dueDate && c.dueDate < today);
-    if (overdue.length) {
-      lines.push("Overdue commitments:");
-      for (const c of overdue.slice(0, 5)) lines.push(`- ${s(c.projectName, 60)}: ${s(c.title, 140)} (due ${c.dueDate})`);
-    }
-    const order = page.projectId ? [page.projectId, ...rows.map((r) => r.projectId).filter((id) => id !== page.projectId)] : rows.map((r) => r.projectId);
-    for (const id of order.slice(0, 6)) { try { gaps.push(...projectGaps(deps.intel, id)); } catch { /* unknown project */ } }
-  } catch { lines.push("DAVE's delivery picture is not available right now."); }
-  gaps = gaps.slice(0, 10);
-  if (gaps.length) { lines.push("Alignment gaps (biggest first):"); for (const g of gaps) lines.push(`- ${g}`); }
-  try {
-    const notes = deps.intel.directionNotes("all", 8);
-    if (notes.length) { lines.push("What the user told DAVE before (newest first):"); for (const n of notes) lines.push(noteLine(n, deps.projectName)); }
-  } catch { /* notes unavailable */ }
+  } catch { lines.push("DAVE's channels are not available right now."); }
   const last = deps.lastSummary();
   if (last) lines.push(`Last voice session: ${s(last, 400)}`);
   let out = "";

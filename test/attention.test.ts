@@ -48,7 +48,8 @@ function world() {
     return res.json();
   };
   return { ...h, app, get, at(iso: string) { clock = new Date(iso); h.setNow(iso); },
-    focus: async (): Promise<AttentionState> => get("/api/intel/focus"),
+    // GET /api/intel/focus is retired (docs/channels.md); the same state still feeds Pew2's read-only briefing.
+    focus: async (): Promise<AttentionState> => JSON.parse(JSON.stringify(intel.focus())) as AttentionState,
     changes: () => db.prepare("SELECT total_changes() AS n").get(),
   };
 }
@@ -66,7 +67,8 @@ describe("PEW attention: state, not a notification ledger", () => {
     intel.addItem("p2", { kind: "commitment", title: "Reconcile totals" });
     const key = itemId("p1", "commitment", title);
     expect(intel.focus().projects.slice(0, 10).some((p) => p.projectId === "p2")).toBe(false);
-    expect((await w.app.inject({ url: "/api/intel/focus" })).statusCode).toBe(403);
+    expect((await w.app.inject({ url: "/api/intel/briefing" })).statusCode).toBe(403);
+    expect((await w.app.inject({ url: "/api/intel/focus", headers })).statusCode).toBe(404);
     const writes = w.changes();
     const initial = await w.focus();
     expect(initial.attention).toEqual([]);

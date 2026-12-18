@@ -238,3 +238,24 @@ describe("local provider/planning request boundary", () => {
     expect(handled()).toBe(0);
   });
 });
+
+describe("channel routes are guarded", () => {
+  it("rejects channel, talk and history writes without a same-origin CSRF token", async () => {
+    const app = Fastify(); apps.push(app);
+    registerRequestGuard(app, localBrowserOrigins(4317));
+    let handled = 0;
+    for (const url of ["/api/channels", "/api/channels/ch-1/talk", "/api/talk", "/api/talk/ce-1/assign", "/api/history/search"]) {
+      app.post(url, async () => { handled++; return { ok: true }; });
+    }
+    for (const url of ["/api/channels", "/api/channels/ch-1/talk", "/api/talk", "/api/talk/ce-1/assign", "/api/history/search"]) {
+      const res = await app.inject({ method: "POST", url, headers: { host, origin, "content-type": "application/json" }, payload: "{}" });
+      expect(res.statusCode).toBe(403);
+      const cross = await app.inject({ method: "POST", url, headers: { host, origin: "http://evil.test", "content-type": "application/json" }, payload: "{}" });
+      expect(cross.statusCode).toBe(403);
+    }
+    expect(handled).toBe(0);
+    const t = await token(app);
+    const ok = await app.inject({ method: "POST", url: "/api/talk", headers: { host, origin, "content-type": "application/json", [CSRF_HEADER]: t }, payload: "{}" });
+    expect(ok.statusCode).toBe(200);
+  });
+});

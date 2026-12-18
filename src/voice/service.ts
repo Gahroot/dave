@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import type { Db } from "../db/index.ts";
 import type { DocumentService } from "../documents/types.ts";
 import { OpenAIAuthError } from "../providers/openai-auth.ts";
-import type { ProjectList, VoiceIntel, VoiceMeetings, VoicePortfolio, VoiceTriage } from "./deps.ts";
+import type { VoiceChannels } from "./deps.ts";
+import { getChannel } from "../channels/store.ts";
 import { grantsApproval } from "./approval.ts";
 import { speakable } from "./safety.ts";
 import { confirmStore } from "./confirm.ts";
-import { voiceContext } from "./context.ts";
+import { pageChannelId, voiceContext } from "./context.ts";
 import { voiceInstructions } from "./instructions.ts";
 import { MINT_MESSAGES, mintRealtimeSecret } from "./mint.ts";
 import { realtimeSession } from "./session-config.ts";
@@ -32,12 +33,9 @@ export type VoiceServiceDeps = {
     status(): { openai: { state: string } };
     realtimeAccess(): Promise<{ accessToken: string; accountId: string }>;
   };
-  intel: VoiceIntel;
-  meetings: VoiceMeetings;
-  portfolio: VoicePortfolio;
   documents: DocumentService;
-  projects: ProjectList;
-  triage: VoiceTriage;
+  /** Channels: the only records voice reads or updates. */
+  channels: VoiceChannels;
   fetch?: typeof fetch;
   now?: () => Date;
   env?: Record<string, string | undefined>;
@@ -50,12 +48,13 @@ export const SESSION_ID = /^[a-f0-9]{32}$/;
 export function createVoiceService(deps: VoiceServiceDeps) {
   const now = deps.now ?? (() => new Date());
   const settings = voiceSettingsStore(deps.db, now);
-  const projectName = (id: string): string | null => deps.projects().find((p) => p.id === id)?.name ?? null;
+  /** Voice sessions are filed under the channel the user was looking at. */
+  const projectName = (id: string): string | null => getChannel(deps.channels.db, id)?.name ?? null;
   const store = voiceStore(deps.db, now, projectName);
   const confirms = confirmStore<PreparedAction>(now);
-  const executor = createToolExecutor({ intel: deps.intel, meetings: deps.meetings, portfolio: deps.portfolio, documents: deps.documents, projects: deps.projects, triage: deps.triage, store, confirms, now });
+  const executor = createToolExecutor({ channels: deps.channels, documents: deps.documents, store, confirms, now });
   /** Live sessions in this process; anything else is refused. */
-  const live = new Map<string, { projectId: string | null; approval: ApprovalState; batches: string[] }>();
+  const live = new Map<string, { channelId: string | null; approval: ApprovalState }>();
   const inflight = new Set<AbortController>();
   let closed = false;
 
@@ -80,8 +79,8 @@ export function createVoiceService(deps: VoiceServiceDeps) {
       return refuse("not_connected");
     }
     const s = settings.get();
-    const projectId = context.projectId && projectName(context.projectId) ? context.projectId : null;
-    const ctx = voiceContext({ intel: deps.intel, lastSummary: () => store.lastSummary(), projectName }, { route: context.route, projectId }, now());
+    const channelId = pageChannelId(deps.channels, context);
+    const ctx = voiceContext({ channels: deps.channels, lastSummary: () => store.lastSummary() }, { route: context.route, projectId: channelId }, now());
     const session = realtimeSession({ instructions: voiceInstructions(ctx, { greeting: s.greeting }), voice: s.voice, mode: s.mode, tools: VOICE_TOOLS });
     const controller = new AbortController();
     inflight.add(controller);
@@ -91,8 +90,8 @@ export function createVoiceService(deps: VoiceServiceDeps) {
       if (!minted.ok) return refuse(minted.code);
       if (closed) return refuse("disabled");
       const id = randomBytes(16).toString("hex");
-      store.create({ id, projectId, model: minted.model, voice: s.voice });
-      live.set(id, { projectId, approval: { on: false, via: null, at: null }, batches: [] });
+      store.create({ id, projectId: channelId, model: minted.model, voice: s.voice });
+      live.set(id, { channelId, approval: { on: false, via: null, at: null } });
       return { ok: true, value: { sessionId: id, secret: minted.secret, expiresAt: minted.expiresAt, model: minted.model, voice: s.voice, session, greeting: s.greeting, mode: s.mode } };
     } finally { inflight.delete(controller); }
   }
@@ -103,7 +102,7 @@ export function createVoiceService(deps: VoiceServiceDeps) {
     const s = live.get(sessionId);
     if (!s) return unknown();
     if (req.name === "approve_session") return { ok: true, value: approveTool(sessionId, req) };
-    const r = await executor.execute({ sessionId, projectId: s.projectId, autoApprove: s.approval.on, batches: s.batches }, req);
+    const r = await executor.execute({ sessionId, channelId: s.channelId, autoApprove: s.approval.on }, req);
     return { ok: true, value: r };
   }
 
@@ -151,8 +150,12 @@ export function createVoiceService(deps: VoiceServiceDeps) {
   }
   function history(limit = 20): VoiceHistoryEntry[] { return store.history(limit); }
   function memory(): VoiceMemory {
+    // What the user told DAVE: their latest channel updates (newest first).
     let notes: VoiceMemory["notes"] = [];
-    try { notes = deps.intel.directionNotes("all", 100).map((n) => ({ ...n, projectName: n.projectId ? projectName(n.projectId) : null })); } catch { notes = []; }
+    try {
+      notes = (deps.channels.db.prepare("SELECT e.id, e.channel_id, e.text, e.medium, e.created_at, c.name FROM channel_entries e LEFT JOIN channels c ON c.id = e.channel_id WHERE e.state IN ('applied','saved') ORDER BY e.created_at DESC, e.rowid DESC LIMIT 100").all() as Record<string, unknown>[])
+        .map((r) => ({ id: String(r.id), projectId: r.channel_id === null ? null : String(r.channel_id), text: String(r.text), source: r.medium === "voice" ? "voice" as const : "ui" as const, createdAt: String(r.created_at), projectName: r.name === null || r.name === undefined ? null : String(r.name) }));
+    } catch { notes = []; }
     return { notes };
   }
   function close(): void {

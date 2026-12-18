@@ -3,7 +3,7 @@ import { PlanningFailure, type PlanningInference } from '../providers/openai.ts'
 import { datedCommitSubjects, type DatedCommit } from '../adapters/git.ts';
 import type { PortfolioProject } from '../shared/types.ts';
 import { checkFathomKey, fathomKeyStore, type FathomKeyStore } from './credentials.ts';
-import { createFollowup, gatherEvidence, type MeetingFollowup } from './followup.ts';
+import { gatherEvidence } from './followup.ts';
 import { lastWorkAt, promiseState } from './attention.ts';
 import { buildAssignment, type AssignmentDraft } from './assignment.ts';
 import { DISCLOSURE, DISCLOSURE_VERSION } from './disclosure.ts';
@@ -47,11 +47,11 @@ export type MeetingServiceOptions = {
   openAIConnected?: () => boolean;
   /** Visible projects, most relevant first. */
   projects?: () => CatalogProject[];
-  /** Visible projects with their activity and tasks, for the follow-up check. */
+  /** Visible projects with their activity and tasks, for a project's meeting overview. */
   portfolioProjects?: () => PortfolioProject[];
-  /** Dated commit subjects for the follow-up check. Defaults to the fixed read-only git command. */
+  /** Dated commit subjects for a project's meeting overview. Defaults to the fixed read-only git command. */
   commits?: (projectPath: string) => Promise<DatedCommit[]>;
-  /** Called after meetings or items change, so attention can be rebuilt. */
+  /** Called after meetings or items change (the server keeps the Ask index current). Never creates Inbox rows. */
   onChanged?: () => void;
   /** Transcripts to try per run; tests set this low. */
   transcriptsPerRun?: number;
@@ -165,21 +165,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
     const s = store.settings();
     return s.autoExtract && s.consentVersion === DISCLOSURE_VERSION;
   };
-  // The follow-up check shares the switch: a one-off Analyze never enables it.
-  const followup: MeetingFollowup = createFollowup({
-    db,
-    store,
-    now,
-    infer: options.inference ?? (async () => { throw new PlanningFailure('connection_required'); }),
-    projects: options.portfolioProjects ?? (() => []),
-    commits: options.commits ?? datedCommitSubjects,
-    allowed: () => autoAllowed() && openAIConnected(),
-  });
-  const runFollowup = async (): Promise<void> => {
-    if (closing.signal.aborted || !followup.due()) return;
-    const result = await followup.run(closing.signal);
-    if (result.ran && result.suggested > 0) changed();
-  };
+  // The 6-hourly "Looks done?" follow-up check is retired (docs/channels.md): meeting items stay as evidence only.
 
   // One analysis at a time, whoever asked for it.
   const closing = new AbortController();
@@ -559,7 +545,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
 
     /**
      * The owner says an item is a promise ("firm") or only an idea ("tentative"). Re-analysis keeps the choice.
-     * onChanged reconciles the plan (an idea's commitment is withdrawn; a promoted one comes back) and rebuilds the Inbox.
+     * Kept for Pew and the phone; it records the owner's call on the item and creates no Inbox row or plan change.
      */
     setItemStrength(id: string, strength: unknown): MeetingItem {
       const item = isItemId(id) ? store.item(id) : null;
@@ -576,8 +562,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       const tick = (): void => {
         void sync.sync('schedule').catch(() => undefined)
           .then(() => library.sync('schedule')).catch(() => undefined)
-          .then(() => automaticPass()).catch(() => undefined)
-          .then(() => runFollowup()).catch(() => undefined);
+          .then(() => automaticPass()).catch(() => undefined);
       };
       const first = setTimeout(tick, 15_000);
       const timer = setInterval(tick, SYNC_INTERVAL_MS);
@@ -597,11 +582,7 @@ export function createMeetingService(db: Db, options: MeetingServiceOptions = {}
       await library.whenIdle();
       await autoPass;
       await chain;
-      await followup.whenIdle();
     },
-
-    /** Runs the follow-up check now if it is due. For the scheduler and tests. */
-    runFollowup,
   };
 }
 

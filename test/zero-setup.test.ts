@@ -5,7 +5,8 @@ import path from "node:path";
 import { buildServer } from "../src/server/index.ts";
 import { sourcePaths } from "../src/shared/paths.ts";
 import type { Portfolio } from "../src/shared/types.ts";
-import { tempDir, writeJson, writeText } from "./helpers.ts";
+import { openDb } from "../src/db/index.ts";
+import { selectInChannel, tempDir, writeJson, writeText } from "./helpers.ts";
 
 const root = tempDir("pcc-zero-");
 const home = path.join(root, "home");
@@ -94,18 +95,23 @@ describe("first launch requires no setup", () => {
     expect(JSON.stringify(p)).not.toMatch(/unclassified|setupIncomplete|classification/);
   });
 
-  it("puts the project with real recent evidence under Active", async () => {
+  it("never ranks by activity: with no channel, every project is a catalog entry sorted by name", async () => {
     const p = await portfolio();
-    expect(p.active.map((x) => x.name)).toContain("busy");
-    expect(p.active.map((x) => x.name)).not.toContain("quiet");
+    expect(p.active).toEqual([]);
+    expect(p.other.map((x) => x.name)).toEqual(["busy", "quiet"]);
+    expect(p.other.every((x) => x.scanStatus !== "checked")).toBe(true);
   });
 
-  it("puts the project with no recent evidence under Other, unasked", async () => {
+  it("deep-scans a project only once the owner selects it in a channel", async () => {
+    const busyId = (await portfolio()).other.find((x) => x.name === "busy")!.id;
+    const db = openDb(appHome);
+    try { selectInChannel(db, [busyId]); } finally { db.close(); }
     const p = await portfolio();
-    expect(p.other.map((x) => x.name)).toContain("quiet");
+    expect(p.active.map((x) => x.name)).toEqual(["busy"]);
+    expect(p.other.map((x) => x.name)).toEqual(["quiet"]);
   });
 
-  it("answers the four questions automatically for the active project", async () => {
+  it("answers the four questions automatically for a channel-selected project", async () => {
     const p = await portfolio();
     const s = p.active.find((x) => x.name === "busy")!.summary;
     expect(s.recentFocus).toBe("wire the export screen to the invoice API");
@@ -123,23 +129,11 @@ describe("first launch requires no setup", () => {
     expect(s.edited).toBe(false);
   });
 
-  it("explains why a project ranked as relevant", async () => {
-    const p = await portfolio();
-    const busyProject = p.active.find((x) => x.name === "busy")!;
-    const codes = busyProject.relevance.reasons.map((r) => r.code);
-    expect(codes).not.toContain("running-worker");
-    expect(codes).toContain("recent-session");
-    expect(busyProject.relevance.score).toBeGreaterThan(0);
-  });
-
-  it("raises no issue simply because business metadata is absent", async () => {
+  it("raises no issue simply because business metadata is absent, and creates no Inbox", async () => {
     const p = await portfolio();
     expect(p.issues).toEqual([]);
-    for (const item of p.inbox) {
-      expect(["failed-run", "agent-question", "ready-for-review", "conflicting-work", "approval-request"]).toContain(
-        item.kind,
-      );
-    }
+    expect(p.inbox).toEqual([]);
+    expect(p.today).toEqual([]);
   });
 
   it("reuses the stored summary when nothing changed", async () => {
@@ -158,41 +152,17 @@ describe("first launch requires no setup", () => {
     const after = (await portfolio()).active.find((x) => x.name === "busy")!.summary;
     expect(after).toEqual(before);
   });
-});
 
-describe("chosen summary persistence", () => {
-  it("keeps acknowledged choices through evidence refresh and server restart with isolated sources", async () => {
-    const root = tempDir('pcc-chosen-');
-    const sources = sourcePaths(path.join(root, 'home'), path.join(root, 'app'));
-    const dir = path.join(sources.home, 'code', 'chosen');
-    writeText(path.join(dir, 'README.md'), '# Synthetic chosen');
-    writeJson(path.join(sources.ezcoder.taskProjects, 'chosen', 'meta.json'), { path: dir, name: 'Synthetic chosen' });
-    const taskFile = path.join(sources.ezcoder.taskProjects, 'chosen', 'tasks.json');
-    writeJson(taskFile, [{ id: 't', title: 'ordinary work', status: 'in-progress' }]);
-    let server = await buildServer(sources);
-    try {
-      const initial = (await server.inject('/api/portfolio')).json<Portfolio>();
-      let p = initial.other[0]!;
-      await server.inject({ method: 'POST', url: `/api/projects/${p.id}/override`, payload: { pinned: true } });
-      p = (await server.inject('/api/portfolio')).json<Portfolio>().active.find((x) => x.id === p.id)!;
-      const saved = (await server.inject({ method: 'POST', url: `/api/projects/${p.id}/summary`, payload: { suggestedNextAction: 'Prepare one bounded acceptance case' } })).json().summary;
-      expect(saved.nextActionEditedAt).toBeTruthy();
-      expect(saved.generatedAt).toBe(p.summary.generatedAt);
-      writeJson(taskFile, [{ id: 't', title: 'changed source evidence', status: 'done' }]);
-      const refreshed = (await server.inject({ method: 'POST', url: '/api/refresh' })).json<Portfolio>();
-      expect(refreshed.active.find((x) => x.id === p.id)?.summary).toEqual(saved);
-      expect(refreshed.inbox).toEqual([]);
-      await server.close();
-      server = await buildServer(sources);
-      const reopened = (await server.inject({ method: 'POST', url: '/api/refresh' })).json<Portfolio>();
-      expect(reopened.active.find((x) => x.id === p.id)?.summary).toEqual(saved);
-      expect(reopened.active.find((x) => x.id === p.id)?.override.pinned).toBe(true);
-    } finally { await server.close(); }
+  it("retires pin/hide overrides and summary corrections", async () => {
+    const id = (await portfolio()).other.find((x) => x.name === "quiet")!.id;
+    expect((await app.inject({ method: "POST", url: `/api/projects/${id}/override`, payload: { pinned: true } })).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `/api/projects/${id}/summary`, payload: { recentFocus: "x" } })).statusCode).toBe(404);
+    expect((await portfolio()).other.map((x) => x.name)).toContain("quiet");
   });
 });
 
-describe("fifty-project coverage", () => {
-  it("bounds deep scans, reports over-cap requests, hidden/missing projects and failed reads honestly", async () => {
+describe("scan coverage", () => {
+  it("deep-scans exactly the channel-selected projects among fifty, whatever their activity", async () => {
     const fixture = tempDir("pcc-scale-");
     const sources = sourcePaths(path.join(fixture, "home"), path.join(fixture, "app"));
     const links = [];
@@ -210,79 +180,23 @@ describe("fifty-project coverage", () => {
     const server = await buildServer(sources);
     try {
       const first = (await server.inject({ method: "POST", url: "/api/refresh" })).json<Portfolio>();
-      expect(first.active).toHaveLength(12);
-      expect(first.coverage).toMatchObject({ checked: 12, cached: 37, unavailable: 1, waitingOutsideCap: 8 });
-      expect(first.inbox).toHaveLength(12);
-      expect(first.other.every((p) => p.scanStatus !== "checked")).toBe(true);
-      const hidden = first.active[0]!;
-      await server.inject({ method: "POST", url: `/api/projects/${hidden.id}/override`, payload: { hidden: true } });
+      expect(first.active).toHaveLength(0);
+      expect(first.coverage).toMatchObject({ checked: 0, unavailable: 1, waitingOutsideCap: 0 });
+      expect(first.inbox).toEqual([]);
+      // Quiet, low-activity projects (no approval request) chosen by the owner.
+      const chosen = first.other.filter((p) => ["p40", "p41", "p42"].includes(p.name)).map((p) => p.id);
+      expect(chosen).toHaveLength(3);
+      const db = openDb(sources.appHome);
+      try { selectInChannel(db, chosen); } finally { db.close(); }
+      const second = (await server.inject({ method: "POST", url: "/api/refresh" })).json<Portfolio>();
+      expect(second.active.map((p) => p.name)).toEqual(["p40", "p41", "p42"]);
+      expect(second.coverage).toMatchObject({ checked: 3 });
+      expect(second.other.every((p) => p.scanStatus !== "checked")).toBe(true);
+      expect(second.inbox).toEqual([]);
       writeText(sources.ezboss.plan, "{broken");
       const failed = (await server.inject({ method: "POST", url: "/api/refresh" })).json<Portfolio>();
-      expect(failed.hidden.map((p) => p.id)).toContain(hidden.id);
       expect(failed.coverage!.unavailable).toBeGreaterThan(0);
       expect(failed.issues.length).toBeGreaterThan(0);
-      expect(failed.history!.length).toBeGreaterThanOrEqual(12);
     } finally { await server.close(); }
-  });
-});
-
-describe("optional controls", () => {
-  it("pins a low-evidence project into Active on request", async () => {
-    const quietId = (await portfolio()).other.find((x) => x.name === "quiet")!.id;
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/projects/${quietId}/override`,
-      payload: { pinned: true },
-    });
-    expect(res.statusCode).toBe(200);
-    const p = await portfolio();
-    expect(p.active.map((x) => x.name)).toContain("quiet");
-  });
-
-  it("hides a project out of both views on request", async () => {
-    const quietId = (await portfolio()).active.find((x) => x.name === "quiet")!.id;
-    await app.inject({
-      method: "POST",
-      url: `/api/projects/${quietId}/override`,
-      payload: { pinned: false, hidden: true },
-    });
-    const p = await portfolio();
-    expect(p.active.map((x) => x.name)).not.toContain("quiet");
-    expect(p.other.map((x) => x.name)).not.toContain("quiet");
-    expect(p.hidden.map((x) => x.name)).toContain("quiet");
-    await app.inject({
-      method: "POST",
-      url: `/api/projects/${quietId}/override`,
-      payload: { hidden: false },
-    });
-  });
-
-  it("keeps a corrected summary through later refreshes", async () => {
-    const id = (await portfolio()).active.find((x) => x.name === "busy")!.id;
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/projects/${id}/summary`,
-      payload: { recentFocus: "my own words" },
-    });
-    expect(res.statusCode).toBe(200);
-
-    // Change the evidence: the correction must survive regeneration.
-    writeJson(path.join(paths.ezcoder.taskProjects, "busy", "tasks.json"), [
-      { id: "t9", title: "brand new task", status: "pending", updatedAt: iso(1) },
-    ]);
-    const p = await portfolio();
-    const s = p.active.find((x) => x.name === "busy")!.summary;
-    expect(s.recentFocus).toBe("my own words");
-    expect(s.edited).toBe(true);
-  });
-
-  it("rejects a malformed override", async () => {
-    const id = (await portfolio()).active[0]!.id;
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/projects/${id}/override`,
-      payload: { pinned: "yes" },
-    });
-    expect(res.statusCode).toBe(400);
   });
 });

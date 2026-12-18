@@ -9,7 +9,7 @@ import { deliveryRepo } from "../src/db/delivery-repo.ts";
 import { deliveryCoordinationRepo } from "../src/db/delivery-coordination-repo.ts";
 import { deriveDeliveryProgress } from "../src/model/delivery-progress.ts";
 import { parseEvidenceResult, parseFinishContract } from "../src/model/delivery-coordination.ts";
-import { resultTemplate, coordinationAssignment, planningAssignment } from "../src/ui/coordination-handoff.ts";
+import { resultTemplate, coordinationAssignment, planningAssignment } from "./coordination-handoff.ts";
 import { nextDeliveryStep } from "../src/model/delivery-next-step.ts";
 import { buildDeliveryQueue, stepRank, STALE_HANDOFF_DAYS } from "../src/model/delivery-queue.ts";
 import { deliveryPack, PackError } from "../src/model/delivery-pack.ts";

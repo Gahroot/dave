@@ -113,6 +113,17 @@ export function repo(db: Db) {
       return q.allProjects.all() as never;
     },
 
+    /**
+     * Project ids the owner selected as a source in any channel (removed sources excluded), sorted. Only these get a
+     * deep scan and work-watcher coverage (docs/channels.md). Empty when the channel tables are not there yet.
+     */
+    channelProjectIds(): string[] {
+      try {
+        return (db.prepare("SELECT DISTINCT ref FROM channel_sources WHERE kind = 'project' AND removed_at IS NULL ORDER BY ref")
+          .all() as { ref: string }[]).map((r) => r.ref);
+      } catch { return []; }
+    },
+
     recordAlias(id: string, path: string, source: string, now: string): void {
       q.insertAlias.run(id, path, source, now);
     },

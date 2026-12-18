@@ -123,7 +123,7 @@ export type UiDirective = {
   copy?: { label: string; text: string; projectId: string; itemIds: string[] };
   /** Show the "Approve all for this session" card (approve_session was refused without the user's own words). */
   offerApproval?: boolean;
-  /** A clean-up batch the UI can offer to undo (POST /api/triage/undo). */
+  /** Retired: clean-up batches (the old /api/triage/undo is gone). Kept so older voice history still parses. */
   undo?: { batchId: string };
 };
 export type ActionCard = { tone: CardTone; title: string; detail?: string; link?: string };

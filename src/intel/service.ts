@@ -45,7 +45,6 @@ export type IntelServiceOptions = {
   now?: () => Date;
   /** Off by default. Core rules never need it; tests never provide one. */
   hook?: IntelModelHook;
-  intervalMs?: number;
   /** Called after rejecting a "Confirm commitment" decision, with its meeting item ids. Failures are ignored. */
   onCommitmentRejected?: (meetingItemIds: string[]) => void;
   /** Linked work events for one project (the work watcher). Read during gather; failures mean "none". */
@@ -82,7 +81,6 @@ export function intelService(db: Db, options: IntelServiceOptions) {
   const store: IntelStore = intelStore(db, projectName);
   const meetings = meetingStore(db);
   const directions = directionStore(db);
-  let timer: ReturnType<typeof setInterval> | null = null;
 
   // The scan snapshot is large (hundreds of KB of JSON) and was read and parsed on every project-name lookup, which
   // made one focus or proposal read take tens of seconds. Reuse the parsed snapshot (read-only here) while its
@@ -798,16 +796,11 @@ export function intelService(db: Db, options: IntelServiceOptions) {
     return [...queue, ...[...byProject.values()].flatMap((r) => r.others)].some((o) => o.id === objectiveId);
   }
 
-  /** Periodic freshness check. Only the server entry starts it (never tests). */
-  function startScheduler(): void {
-    if (timer) return;
-    timer = setInterval(() => { void reconcile().catch(() => undefined); }, options.intervalMs ?? 15 * 60_000);
-    timer.unref();
-  }
-  function close(): void { if (timer) { clearInterval(timer); timer = null; } }
+  // The 15-minute re-rank scheduler is retired (docs/channels.md): nothing re-ranks in the background.
+  function close(): void { /* no timers to stop */ }
 
   return {
-    store, reconcile, reconcileSync, fileBrief, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectives, portfolioProjects, objectiveExists, knownProject, startScheduler, close, sourceHealth, gather,
+    store, reconcile, reconcileSync, fileBrief, focus, projectIntel, putOutcome, addItem, patchItem, resolveProposal, resolveProposals, brief, objectives, portfolioProjects, objectiveExists, knownProject, close, sourceHealth, gather,
     deliveryInput, setSchedule, setStep, markDemo, markSent, verifyItem, reopenItem, addFinishLineItems,
     ...directionApi,
   };

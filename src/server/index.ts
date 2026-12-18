@@ -10,13 +10,11 @@ import { registerRoutes } from "./routes.ts";
 import { providerService, type ProviderService } from "../providers/index.ts";
 import { registerProviderRoutes } from "./provider-routes.ts";
 import { registerModelRoutes } from "./model-routes.ts";
-import { registerDeliveryRoutes } from "./delivery-routes.ts";
 import { registerAgentHistoryRoutes } from "./agent-routes.ts";
 import { registerProposalRoutes } from "./proposal-routes.ts";
 import { createProposalService } from "../intel/proposals.ts";
 import { createMeetingService, type MeetingServiceOptions } from "../meetings/service.ts";
 import { projectCatalog } from "../meetings/extract.ts";
-import { applyInboxAction, applyMeetingAttention } from "../meetings/attention.ts";
 import { meetingStore } from "../meetings/store.ts";
 import { intelService } from "../intel/service.ts";
 import { registerIntelRoutes } from "./intel-routes.ts";
@@ -30,8 +28,6 @@ import type { TextExtractor } from "../documents/types.ts";
 import { registerDocumentRoutes } from "./document-routes.ts";
 import { createVoiceService } from "../voice/service.ts";
 import { registerVoiceRoutes } from "./voice-routes.ts";
-import { createTriageService } from "../triage/service.ts";
-import { registerTriageRoutes } from "./triage-routes.ts";
 import { createMobileService, type MobileServiceOptions } from "../mobile/service.ts";
 import { mobileSettings } from "../mobile/settings.ts";
 import { registerMobileRoutes } from "./mobile-routes.ts";
@@ -43,6 +39,7 @@ import { registerReviewRoutes } from "./review-routes.ts";
 import { createNextService } from "../intel/next.ts";
 import { registerNextRoutes } from "./next-routes.ts";
 import { registerChannelRoutes } from "./channel-routes.ts";
+import { readTranscript } from "../channels/transcript.ts";
 import { registerChannelWorkRoutes } from "./channel-work-routes.ts";
 import { channelModel } from "../channels/model.ts";
 import type { ChannelServices } from "../channels/services.ts";
@@ -50,7 +47,7 @@ import { modelSettings } from "../providers/model-settings.ts";
 
 const DIST = fileURLToPath(new URL("../../dist", import.meta.url));
 
-export async function buildServer(paths = sourcePaths(), options: { browserOrigins?: string[]; providers?: ProviderService; meetings?: MeetingServiceOptions; startMeetingScheduler?: boolean; startIntelScheduler?: boolean;
+export async function buildServer(paths = sourcePaths(), options: { browserOrigins?: string[]; providers?: ProviderService; meetings?: MeetingServiceOptions; startMeetingScheduler?: boolean;
   /** Real server entry only: poll EZ Coder runs, local git and (opt-in) GitHub every minute. Tests never start it. */
   startWorkWatcher?: boolean;
   ask?: AskServiceOptions; voice?: { fetch?: typeof fetch; now?: () => Date }; documents?: { extractor?: TextExtractor }; mobile?: MobileServiceOptions; startMobileGateway?: boolean } = {}) {
@@ -59,52 +56,46 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   registerRequestGuard(app, origins);
   const db = openDb(paths.appHome);
   const providers = options.providers ?? providerService();
-  // Fastify closes hooks in reverse registration order: planner, auth, database.
+  // Fastify closes hooks in reverse registration order: auth, then database.
   app.addHook("onClose", async () => { db.close(); });
   app.addHook("onClose", async () => { providers.close(); });
   registerProviderRoutes(app, providers);
   registerModelRoutes(app, db);
-  registerDeliveryRoutes(app, db, providers.inference);
   // The retired Agent desk: read-only history; leftover queued/active runs are closed once at startup.
   try { registerAgentHistoryRoutes(app, db); }
   catch(e) { await app.close(); throw e; }
   const repo = makeRepo(db);
-  // Recommendation ledger: logs every pick DAVE makes and how it was resolved. Writes only its own tables.
-  // Names resolve lazily (projectNameOf is declared below and only called at runtime).
+  // Recommendation ledger: retired as an observer (docs/channels.md). It no longer logs re-ranks or progress; its rows
+  // stay readable (GET /api/intel/recommendations/review). Names resolve lazily (projectNameOf is declared below).
   const ledger = ledgerService(db, { now: () => new Date(), projectName: (id) => projectNameOf(id) });
-  // Delivery Intelligence: deterministic reconcile + prioritiser. Reads only; never launches agents.
-  // Rejecting a "Confirm commitment" decision also drops its still-open meeting promise (called at runtime only).
-  // Linked work events (EZ Coder runs, commits, merged PRs) feed code evidence; every re-rank is logged in the ledger.
+  // The old delivery plan: kept so its history stays readable (GET /api/intel/projects/:id, Pew2's proposals and
+  // briefing). Nothing re-ranks it in the background and no meeting change reconciles it. Never launches agents.
   const intel = intelService(db, {
-    latest: () => repo.latest(), latestRevision: () => repo.latestRevision(), onCommitmentRejected: (ids) => dropRejectedPromises(ids),
+    latest: () => repo.latest(), latestRevision: () => repo.latestRevision(),
     play: (): import("../work/play-evidence.ts").PlayEvidence[] => work.playSnapshot(),
     workEvidence: (projectId) => readWorkEvidence(db, projectId, new Date()),
-    onRecommendations: (snapshot) => ledger.observe(snapshot),
   });
   app.addHook("onClose", async () => { intel.close(); });
-  // Meeting promises and client ideas join the Inbox inside refresh's own save
-  // step, and again whenever meetings change between refreshes.
+  // Meeting items are evidence only: they never become Inbox rows (docs/channels.md).
   const meetingItems = meetingStore(db);
-  const reconcile = (candidates: Parameters<typeof repo.reconcileAttention>[0], observed: string[], at: string) =>
-    repo.reconcileAttention(candidates, observed, at);
-  const rebuildMeetingAttention = (now = new Date()) => {
+  /** Projects selected in any channel: the only ones deep-scanned and watched for work evidence. */
+  const channelProjects = () => {
+    const ids = repo.channelProjectIds();
+    if (!ids.length) return [];
     const latest = repo.latest();
-    if (latest) applyMeetingAttention(meetingItems, reconcile, [...latest.active, ...latest.other], now);
-  };
-  function dropRejectedPromises(ids: string[]): void {
-    const at = new Date();
-    let changed = false;
-    for (const id of [...ids].sort()) {
-      const item = meetingItems.item(id);
-      if (!item || (item.status !== "open" && item.status !== "looks_done") || item.statusSource === "user") continue;
-      changed = meetingItems.setItemStatus(id, { status: "dropped", source: "user", note: "Rejected in Decisions" }, at.toISOString()) || changed;
+    const scanned = new Map((latest ? [...latest.active, ...latest.other, ...latest.hidden] : []).map((p) => [p.id, p]));
+    const stored = new Map(repo.projects().map((p) => [p.id, p]));
+    const out: { id: string; name: string; path: string }[] = [];
+    for (const id of ids) {
+      const hit = scanned.get(id);
+      if (hit) { if (hit.exists) out.push({ id, name: hit.name, path: hit.canonicalPath }); continue; }
+      const row = stored.get(id);
+      if (row && fs.existsSync(row.canonical_path)) out.push({ id, name: row.name, path: row.canonical_path });
     }
-    if (changed) rebuildMeetingAttention(at);
-  }
-  const portfolio = registerRoutes(app, paths, repo, {
-    hooks: { attention: (visible, now) => applyMeetingAttention(meetingItems, reconcile, visible, now) },
-    onAttentionAction: (id, action, now) => { if (applyInboxAction(meetingItems, id, action, now)) rebuildMeetingAttention(now); },
-  });
+    return out.sort((a, b) => a.id.localeCompare(b.id));
+  };
+  // The discovery catalog: /api/portfolio and /api/refresh only (Today, Inbox and attention routes are retired).
+  const portfolio = registerRoutes(app, paths, repo);
   // Registered after the database hook, so it closes first: stops the timer and
   // waits for any sync or analysis to finish writing.
   const meetings = createMeetingService(db, {
@@ -113,12 +104,8 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
     openAIConnected: () => providers.status().openai.state === "connected",
     projects: () => projectCatalog(repo.latest()),
     portfolioProjects: () => { const latest = repo.latest(); return latest ? [...latest.active, ...latest.other] : []; },
-    onChanged: () => {
-      rebuildMeetingAttention();
-      try { intel.reconcileSync(); } catch { /* intelligence must never break meeting sync */ }
-      // New transcripts become searchable in Ask meetings right away.
-      ask.index();
-    },
+    // New transcripts become searchable in Ask meetings right away. Nothing else runs: no Inbox rebuild, no re-rank.
+    onChanged: () => { ask.index(); },
     ...options.meetings,
   });
   app.addHook("onClose", async () => { await meetings.close(); });
@@ -149,24 +136,15 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   // Objective proposals for Pew's authorization step (GET only; DAVE never submits or starts work).
   const proposals = createProposalService({ db, intel });
   registerProposalRoutes(app, proposals);
-  // Completion loop: notices finished work, reconciles that project and reports what moved. Read-only on sources.
+  // Work evidence: keeps evidence current only for projects the owner selected in a channel. Read-only on sources.
   const work = createWorkService({
     db, paths, intel, resolveObjective: (id) => proposals.resolve(id),
-    projects: () => {
-      const latest = repo.latest();
-      return latest ? latest.active.filter((p) => p.exists && !p.override.hidden)
-        .map((p) => ({ id: p.id, name: p.name, path: p.canonicalPath })).sort((a, b) => a.id.localeCompare(b.id)) : [];
-    },
-    knownProjects: () => {
-      const latest = repo.latest();
-      return latest ? [...latest.active, ...latest.other].filter((p) => p.exists && !p.override.hidden)
-        .map((p) => ({ id: p.id, name: p.name, path: p.canonicalPath })).sort((a, b) => a.id.localeCompare(b.id)) : [];
-    },
+    projects: channelProjects,
+    knownProjects: channelProjects,
   });
   app.addHook("onClose", async () => { work.close(); });
-  work.onProgress((report) => ledger.onProgress(report));
   registerWorkRoutes(app, work);
-  // Prepared next actions and the briefing. Record ops only: DAVE never starts work (hand_to_ezcoder is refused).
+  // Pew2's read-only briefing (GET /api/intel/briefing). Prepared next actions and acting on them are retired.
   const next = createNextService({ db, intel, meetings, work, ledger, now: () => new Date(), play: () => work.playSnapshot() });
   registerNextRoutes(app, next);
   registerReviewRoutes(app, ledger, intel);
@@ -186,15 +164,6 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
     const hit = latest ? [...latest.active, ...latest.other, ...latest.hidden].find((p) => p.id === id) : undefined;
     return hit?.name ?? (intel.knownProject(id) ? (repo.projects().find((p) => p.id === id)?.name ?? null) : null);
   };
-  // Clean up: bulk clear / mark done with undo. `triage` is the service a voice worker can hand to createVoiceService.
-  const triage = createTriageService({
-    db, now: () => new Date(), projectName: projectNameOf,
-    onChanged: () => {
-      rebuildMeetingAttention();
-      try { intel.reconcileSync(); } catch { /* intelligence must never break clean-up */ }
-    },
-  });
-  registerTriageRoutes(app, triage);
   const documents = createDocumentService(db, paths.appHome, {
     ...(options.documents?.extractor ? { extractor: options.documents.extractor } : {}),
     projectName: projectNameOf,
@@ -211,25 +180,14 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
       list: () => meetings.list(),
       detail: (recordingId) => { try { return meetings.detail(recordingId); } catch { return null; } },
       items: (filter) => meetingItems.items(filter),
-      transcript: () => null,
+      transcript: (recordingId) => readTranscript(db, recordingId),
     },
     workEvidence: (projectId) => readWorkEvidence(db, projectId, new Date()),
   };
   registerChannelRoutes(app, channelServices);
   registerChannelWorkRoutes(app, channelServices);
   const voice = createVoiceService({
-    db, providers, intel, documents, portfolio,
-    meetings: {
-      items: (filter) => meetings.items(filter),
-      setItemStatus: (id, action) => meetings.setItemStatus(id, action),
-      setItemStrength: (id, strength) => meetings.setItemStrength(id, strength),
-      recentMeetings: (limit) => meetings.list().filter((m) => m.status === "analyzed").slice(0, Math.max(0, limit))
-        .map((m) => ({ recordingId: m.recordingId, title: m.title, at: m.startedAt ?? m.createdAt })),
-      syncNow: () => meetings.syncNow(),
-      fathomConnected: () => !!meetingItems.settings().connectedAt,
-    },
-    projects: visibleProjects,
-    triage,
+    db, providers, documents, channels: channelServices,
     ...(options.voice?.fetch ? { fetch: options.voice.fetch } : {}),
     ...(options.voice?.now ? { now: options.voice.now } : {}),
   });
@@ -237,7 +195,6 @@ export async function buildServer(paths = sourcePaths(), options: { browserOrigi
   registerVoiceRoutes(app, voice);
   // Only the real server entry point polls Fathom; tests never start the timer.
   if (options.startMeetingScheduler) meetings.startScheduler();
-  if (options.startIntelScheduler) intel.startScheduler();
   if (options.startWorkWatcher) work.start();
   // Phone access: registered after the database hook so the LAN listener closes
   // first. It binds only when the entry point (or an explicit test) asks.
@@ -262,7 +219,7 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 4317);
   // Explicit dev proxy origins only; never trust X-Forwarded-* supplied by clients.
   const extraOrigins = process.env.PCC_BROWSER_ORIGINS?.split(",").map((origin) => origin.trim()).filter(Boolean) ?? [];
-  const app = await buildServer(sourcePaths(), { browserOrigins: [...localBrowserOrigins(port), ...extraOrigins], startMeetingScheduler: true, startIntelScheduler: true, startWorkWatcher: true, startMobileGateway: true });
+  const app = await buildServer(sourcePaths(), { browserOrigins: [...localBrowserOrigins(port), ...extraOrigins], startMeetingScheduler: true, startWorkWatcher: true, startMobileGateway: true });
   await app.listen({ port, host: "127.0.0.1" });
   console.log(`Portfolio Command Center → http://127.0.0.1:${port}`);
   let stopping = false;

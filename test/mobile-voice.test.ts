@@ -1,86 +1,93 @@
 import { describe, expect, it } from "vitest";
 import {
-  base64UrlToBase64, bytesToBase64, chipLabels, dockHidden, documentSummary, imageDataUri, isTabPath, levelsFromStats, mimeOf,
+  base64UrlToBase64, bytesToBase64, dockHidden, documentSummary, imageDataUri, isTabPath, levelsFromStats, mimeOf,
   phonePageContext, phonePathToWebRoute, unavailableReason, webRouteToPhoneHref,
 } from "../mobile/src/features/voice/model.ts";
 import type { DocumentMeta } from "../src/voice/types.ts";
 
 // The server's page-context route check (src/server/voice-routes.ts).
 const SERVER_ROUTE = /^#?[a-z]*([?/][\w=&%./-]*)?$/i;
-const RUN = "0123abcd-0123-4567-89ab-0123456789ab";
+const CH = "ch-0123456789abcdef01234567";
 
 describe("phonePathToWebRoute", () => {
   const cases: [string, Record<string, string>, string][] = [
-    ["/", {}, "#focus"],
-    ["/focus/p1", {}, "#focus?project=p1"],
-    ["/queue", {}, "#queue"],
-    ["/projects", {}, "#projects"],
-    ["/project/p_2", {}, "#projects?id=p_2"],
-    ["/delivery/p3", {}, "#projects?id=p3&tab=delivery"],
-    ["/meetings", {}, "#meetings"],
-    ["/meetings", { section: "asks" }, "#meetings?section=asks"],
-    ["/meetings", { section: "bogus" }, "#meetings"],
-    ["/meetings/instructions", {}, "#meetings?section=instructions"],
-    ["/meetings/12345", {}, "#meetings?rec=12345"],
-    ["/agents", {}, "#agents"],
-    ["/agents/new", { project: "p1" }, "#agents"],
-    ["/agents/settings", {}, "#agents"],
-    [`/agents/${RUN}`, {}, `#agents/${RUN}`],
-    ["/cleanup", { bucket: "looks_done" }, "#cleanup?bucket=looks_done"],
-    ["/cleanup", { bucket: "nope" }, "#cleanup"],
-    ["/connections", {}, "#connections"],
-    ["/issues", {}, "#issues"],
+    ["/", {}, "#home"],
+    [`/channel/${CH}`, {}, `#channel/${CH}`],
+    ["/channel/not-an-id", {}, "#home"],
+    ["/meetings", {}, "#library?section=meetings"],
+    ["/meetings", { section: "asks" }, "#library?section=meetings"],
+    ["/meetings/instructions", {}, "#library?section=meetings&view=instructions"],
+    ["/meetings/12345", {}, "#library?section=meetings&rec=12345"],
+    ["/meetings/bad", {}, "#library?section=meetings"],
     ["/voice", {}, "#voice"],
-    ["/more", {}, "#focus"],
-    ["/settings", {}, "#focus"],
-    ["/project/bad id!", {}, "#projects"],
+    ["/connections", {}, "#settings"],
+    ["/issues", {}, "#settings?section=diagnostics"],
+    ["/more", {}, "#settings"],
+    ["/settings", {}, "#settings"],
+    ["/pair", {}, "#settings"],
+    // Retired phone screens no longer exist; anything unknown reports home.
+    ["/focus/p1", {}, "#home"],
+    ["/queue", {}, "#home"],
+    ["/project/p2", {}, "#home"],
+    ["/a/b/c", {}, "#home"],
   ];
   it.each(cases)("%s %j → %s", (path, params, hash) => {
     expect(phonePathToWebRoute(path, params)).toBe(hash);
     expect(SERVER_ROUTE.test(hash)).toBe(true);
   });
-  it("ignores group segments and array params", () => {
-    expect(phonePathToWebRoute("/(tabs)/queue")).toBe("#queue");
-    expect(phonePathToWebRoute("/meetings", { section: ["list", "asks"] })).toBe("#meetings?section=list");
+  it("ignores group segments", () => {
+    expect(phonePathToWebRoute("/(tabs)")).toBe("#home");
+    expect(phonePathToWebRoute("/(tabs)/meetings")).toBe("#library?section=meetings");
+    expect(phonePathToWebRoute("/(tabs)/voice")).toBe("#voice");
   });
 });
 
 describe("phonePageContext", () => {
-  it("names the destination and project like the web", () => {
-    expect(phonePageContext("/focus/p1")).toEqual({ route: "focus", projectId: "p1" });
-    expect(phonePageContext("/project/p2")).toEqual({ route: "projects", projectId: "p2" });
-    expect(phonePageContext("/meetings/42")).toEqual({ route: "meetings", projectId: null });
-    expect(phonePageContext("/more")).toEqual({ route: "focus", projectId: null });
+  it("names the destination like the web, with the channel id after it", () => {
+    expect(phonePageContext("/")).toEqual({ route: "home", projectId: null });
+    expect(phonePageContext(`/channel/${CH}`)).toEqual({ route: `channel/${CH}`, projectId: null });
+    expect(phonePageContext("/meetings/42")).toEqual({ route: "library", projectId: null });
+    expect(phonePageContext("/more")).toEqual({ route: "settings", projectId: null });
   });
 });
 
 describe("webRouteToPhoneHref", () => {
   const cases: [string, string | null][] = [
-    ["#focus", "/(tabs)"],
-    ["#focus?project=p1", "/focus/p1"],
-    ["#queue?item=x", "/(tabs)/queue"],
-    ["#projects", "/(tabs)/projects"],
-    ["#projects?id=p2&tab=delivery", "/project/p2"],
-    ["#meetings", "/(tabs)/meetings"],
-    ["#meetings?section=asks", "/(tabs)/meetings?section=asks"],
-    ["#meetings?rec=777", "/meetings/777"],
-    ["#agents", "/agents"],
-    [`#agents/${RUN}`, `/agents/${RUN}`],
-    ["#agents?view=new&project=p1", "/agents"],
-    ["#agents?view=settings", "/agents"],
-    ["#cleanup?bucket=old_asks", "/cleanup?bucket=old_asks"],
-    ["#cleanup", "/cleanup"],
-    ["#connections", "/connections"],
-    ["#issues", "/issues"],
+    ["#home", "/(tabs)"],
+    ["#home?needs=1", "/(tabs)"],
+    [`#channel/${CH}`, `/channel/${CH}`],
+    [`#channel/${CH}?view=acceptance`, `/channel/${CH}`],
+    ["#channel/nope", "/(tabs)"],
+    ["#library", "/(tabs)/meetings"],
+    ["#library?section=ask", "/(tabs)/meetings"],
+    ["#library?section=meetings", "/(tabs)/meetings"],
+    ["#library?section=meetings&rec=777", "/meetings/777"],
+    ["#library?section=meetings&view=instructions", "/meetings/instructions"],
+    ["#settings", "/(tabs)/more"],
+    ["#settings?section=diagnostics", "/issues"],
     ["#voice", "/voice"],
-    ["#nowhere", null],
+    // Old links open their replacement (docs/channels.md).
+    ["#focus", "/(tabs)"],
+    ["#focus?project=p1", "/(tabs)"],
+    ["#queue?item=x", "/(tabs)"],
+    ["#projects?id=p2&tab=delivery", "/(tabs)"],
+    ["#cleanup?bucket=old_asks", "/(tabs)"],
+    ["#delivery", "/(tabs)"],
+    ["#agents/0123abcd-0123-4567-89ab-0123456789ab", "/(tabs)"],
+    ["#meetings", "/(tabs)/meetings"],
+    ["#meetings?rec=777", "/meetings/777"],
+    ["#meetings?section=instructions", "/meetings/instructions"],
+    ["#ask", "/(tabs)/meetings"],
+    ["#connections", "/(tabs)/more"],
+    ["#issues", "/issues"],
+    ["#nowhere", "/(tabs)"],
     ["https://evil.example", null],
-    ["focus", null],
+    ["home", null],
   ];
   it.each(cases)("%s → %s", (hash, href) => expect(webRouteToPhoneHref(hash)).toBe(href));
 
   it("round-trips the phone's own screens", () => {
-    for (const path of ["/focus/p1", "/project/p2", `/agents/${RUN}`, "/meetings/12", "/connections", "/issues", "/voice"]) {
+    for (const path of [`/channel/${CH}`, "/meetings/12", "/meetings/instructions", "/issues", "/voice"]) {
       expect(webRouteToPhoneHref(phonePathToWebRoute(path))).toBe(path);
     }
   });
@@ -93,7 +100,10 @@ describe("dock placement", () => {
     expect(dockHidden("/")).toBe(false);
     expect(isTabPath("/")).toBe(true);
     expect(isTabPath("/meetings")).toBe(true);
+    expect(isTabPath("/voice")).toBe(true);
+    expect(isTabPath("/more")).toBe(true);
     expect(isTabPath("/meetings/12")).toBe(false);
+    expect(isTabPath(`/channel/${CH}`)).toBe(false);
   });
 });
 
@@ -139,8 +149,7 @@ describe("bytes and display", () => {
     expect(documentSummary(doc, false)).toBe("PDF · 2 pages · text read");
     expect(documentSummary({ ...doc, kind: "image", pages: null, textState: "pending" }, true)).toBe("IMAGE · reading text… · image sent");
   });
-  it("labels chips and reasons", () => {
-    expect(chipLabels({ decisions: 1, noFinishLine: 2 }, "Alpha").map((c) => c.text)).toEqual(["1 decision waiting", "2 without a finish line", "Looking at: Alpha"]);
+  it("reads voice unavailable reasons", () => {
     expect(unavailableReason({ reason: "not_connected" })).toBe("not_connected");
     expect(unavailableReason({ reason: "token leaked" })).toBeNull();
   });

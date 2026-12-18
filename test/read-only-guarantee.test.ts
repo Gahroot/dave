@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Portfolio } from "../src/shared/types.ts";
-import { handoff } from "../src/ui/format.ts";
 
 /** Records every spawn and every file opened, then delegates to the real thing. */
 const spawns: string[][] = [];
@@ -42,6 +41,7 @@ const { buildServer } = await import("../src/server/index.ts");
 const { openDb } = await import("../src/db/index.ts");
 const { repo: makeRepo } = await import("../src/db/repo.ts");
 const { refresh } = await import("../src/model/refresh.ts");
+const { selectInChannel } = await import("./helpers.ts");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "pcc-guarantee-"));
 const home = path.join(root, "home");
@@ -106,46 +106,34 @@ beforeAll(() => {
 });
 
 describe("external sources stay unchanged", () => {
-  it("survives the full workflow — refresh, summarize, pin, correct, dismiss — byte for byte", async () => {
+  it("survives the full workflow — refresh, select in a channel, deep scan, retired routes — byte for byte", async () => {
     const app = await buildServer(paths);
     const before = fingerprint(home);
     spawns.length = 0;
     opened.length = 0;
 
-    // A plain refresh already scans and summarizes: no user action required.
-    await app.inject({ method: "POST", url: "/api/refresh" });
-    const portfolio = (await (await app.inject({ method: "POST", url: "/api/refresh" })).json()) as {
-      active: { id: string }[];
-      other: { id: string }[];
-      inbox: { id: string }[];
-    };
+    // A plain refresh builds the catalog: no user action required.
+    const portfolio = (await (await app.inject({ method: "POST", url: "/api/refresh" })).json()) as Portfolio;
     const id = [...portfolio.active, ...portfolio.other][0]!.id;
+    expect(portfolio.inbox).toEqual([]);
+    expect(portfolio.today).toEqual([]);
 
-    await app.inject({
-      method: "POST",
-      url: `/api/projects/${id}/override`,
-      payload: { pinned: true },
-    });
-    await app.inject({
-      method: "POST",
-      url: `/api/projects/${id}/summary`,
-      payload: { recentFocus: "my own words" },
-    });
-    const refreshed = (await (await app.inject({ method: "POST", url: "/api/refresh" })).json()) as {
-      inbox: { id: string }[];
-    };
-    for (const item of refreshed.inbox) {
-      await app.inject({ method: "POST", url: `/api/inbox/${item.id}/dismiss` });
-    }
+    // The owner selects it in a channel; only then is it deep-scanned.
+    const db = openDb(appHome);
+    try {
+      expect(makeRepo(db).summary(id)).toBeNull();
+      selectInChannel(db, [id]);
+    } finally { db.close(); }
+    const refreshed = (await (await app.inject({ method: "POST", url: "/api/refresh" })).json()) as Portfolio;
+    const selected = refreshed.active.find((p) => p.id === id)!;
+    expect(selected.scanStatus).not.toBe("cached");
+    expect(refreshed.inbox).toEqual([]);
+    const after = openDb(appHome);
+    try { expect(makeRepo(after).summary(id)).not.toBeNull(); } finally { after.close(); }
 
-    const restored = (await app.inject({ method: "POST", url: `/api/attention/${refreshed.inbox[0]!.id}/undo` })).json().portfolio as Portfolio;
-    expect(restored.inbox).toHaveLength(1);
-    const item = restored.inbox[0]!;
-    const context = restored.active.find((p) => p.id === item.projectId)!;
-    expect(handoff(context, item)).toContain(context.canonicalPath);
-    expect((await app.inject({ method: "POST", url: "/api/attention/seen", payload: { ids: [item.id] } })).statusCode).toBe(200);
-    for (const action of ["handled", "undo", "tomorrow", "undo", "dismiss"] as const) {
-      expect((await app.inject({ method: "POST", url: `/api/attention/${item.id}/${action}` })).statusCode).toBe(200);
+    // Retired write routes are gone and write nothing.
+    for (const url of [`/api/projects/${id}/override`, `/api/projects/${id}/summary`, "/api/attention/seen", "/api/inbox/x/dismiss"]) {
+      expect((await app.inject({ method: "POST", url, payload: { pinned: true, recentFocus: "my own words", ids: ["x"] } })).statusCode).toBe(404);
     }
     expect(fingerprint(home)).toEqual(before);
     await app.close();
@@ -176,14 +164,11 @@ describe("external sources stay unchanged", () => {
     expect(openedCanonical().some((p) => p.includes("node_modules"))).toBe(false);
   });
 
-  it("writes generated and corrected information only into its own database", async () => {
+  it("writes generated information only into its own database", async () => {
     const repo = makeRepo(openDb(appHome));
     const id = repo.projects()[0]!.id;
-    expect(repo.summary(id)!.summary).toMatchObject({
-      recentFocus: "my own words",
-      edited: true,
-    });
-    expect(repo.override(id).pinned).toBe(true);
+    expect(repo.summary(id)!.summary.edited).toBe(false);
+    expect(repo.override(id)).toEqual({ pinned: false, hidden: false });
     // Our own store is the only thing that changed.
     expect(fs.existsSync(path.join(appHome, "pcc.db"))).toBe(true);
     expect(fs.readdirSync(project).sort()).toEqual([

@@ -22,7 +22,7 @@ describe("realtimeSession", () => {
   });
   it("instructions carry the persona, the greeting rule and the context", () => {
     const on = voiceInstructions("## Live context\nX", { greeting: true });
-    expect(on).toContain("paid");
+    expect(on).toContain("tell_channel");
     expect(on).toContain("[Update]");
     expect(on).toContain("end_session");
     expect(on).toContain("speak first");

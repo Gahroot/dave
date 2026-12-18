@@ -10,13 +10,13 @@ import { canonicalPath } from "../src/core/canonical-path.ts";
 import { sourcePaths } from "../src/shared/paths.ts";
 import { openDb } from "../src/db/index.ts";
 import { repo as makeRepo } from "../src/db/repo.ts";
-import { refresh, withAttention } from "../src/model/refresh.ts";
+import { refresh, presentPortfolio } from "../src/model/refresh.ts";
 import { collectDeliveryContext, planningProjectFacts } from "../src/model/delivery-context.ts";
 import { summarize, summaryFingerprint } from "../src/model/summarize.ts";
 import { registerRoutes } from "../src/server/routes.ts";
 import type { Portfolio } from "../src/shared/types.ts";
 import { emptyActivity, emptySummary } from "../src/shared/types.ts";
-import { AT, NOW, project, task, tempDir, writeJson, writeText } from "./helpers.ts";
+import { AT, NOW, project, selectInChannel, task, tempDir, writeJson, writeText } from "./helpers.ts";
 
 const roots: string[] = [];
 afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }); });
@@ -134,7 +134,7 @@ describe("EZ Coder file boundary", () => {
       const snapshot: Portfolio = { generatedAt: AT, active: [p], other: [], hidden: [], inbox: repo.inbox(NOW), today: [], issues: [] };
       repo.saveSnapshot(snapshot);
       const rows = repo.inbox(NOW, true);
-      const clean = withAttention(snapshot, repo, NOW);
+      const clean = presentPortfolio(snapshot, repo, NOW);
       expect(JSON.stringify(clean)).not.toContain("LEGACY TASK");
       expect(clean.active).toEqual([]);
       expect(clean.other[0]?.activity).toMatchObject({ openTaskCount: 0, lastTaskUpdateAt: null, lastTechnicalActivityAt: null });
@@ -148,9 +148,8 @@ describe("EZ Coder file boundary", () => {
         expect(response.json().stale).toBe(true);
         expect(JSON.stringify(response.json())).not.toContain("LEGACY TASK");
         expect(response.json().inbox).toEqual([]);
-        expect(response.json().history).toEqual([]);
-        expect(response.json().newCount).toBe(0);
-        expect(response.json().remainingCount).toBe(0);
+        expect(response.json().today).toEqual([]);
+        expect(response.json()).not.toHaveProperty("history");
       } finally { await app.close(); }
       const manual = { ...summary, edited: true, suggestedNextAction: "My exact LEGACY TASK notes\nDo not contact clients." };
       repo.saveSummary(id, "manual-old-policy", manual);
@@ -180,13 +179,13 @@ describe("EZ Coder file boundary", () => {
     } finally { db.close(); }
   });
 
-  it("regenerates pinned generated summaries under the new policy without task input", async () => {
+  it("regenerates channel-selected generated summaries under the new policy without task input", async () => {
     const { paths, dirs } = fixture();
     const db = openDb(paths.appHome), repo = makeRepo(db);
     try {
       const id = repo.ensureProject(canonicalPath(dirs[0]!), "metadata", AT);
       repo.saveSummary(id, "old-policy", { ...emptySummary(AT), recentFocus: "LEGACY TASK" });
-      repo.setOverride(id, { pinned: true }, AT);
+      selectInChannel(db, [id]);
       const { attempted } = watchReads();
       const current = await refresh(paths, repo, NOW);
       expect(current.active.find((p) => p.id === id)?.summary.recentFocus).toBeNull();
